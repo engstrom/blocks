@@ -406,11 +406,13 @@ std::shared_ptr<model::Block> PluginProcessor::getBlock2(Index index) {
 #pragma warning(default:4716)
 juce::Array<MPENote> PluginProcessor::editorRequestsCurrentlyPlayingNotes() {
   // return currentlyPlayingNotes;
+  return {};
 }
 
 #pragma warning(default:4716)
 juce::Array<int> PluginProcessor::editorRequestsActiveColumns() {
   // return moduleManager.getActiveColumns();
+  return {};
 }
 
 void PluginProcessor::editorRepositionedBlock(Index from, Index to) {
@@ -657,7 +659,7 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index modu
   // if (modulationInput)
   //   return { modulationInput->source->getValue(0), modulationInput->connection->getMagnitude() };
 
-  // return { 0.0f, 0.0f };
+  return { 0.0f, 0.0f };
 }
 
 #pragma warning(default:4716)
@@ -669,7 +671,7 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modula
   // if (auto modulationInput = currentVoice->getModulationInput(connection))
   //   return { modulationInput->source->getValue(0), modulationInput->connection->getMagnitude() };
 
-  // return { 0.0f, 0.0f };
+  return { 0.0f, 0.0f };
 }
 
 #pragma warning(default:4716)
