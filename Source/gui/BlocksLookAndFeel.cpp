@@ -8,6 +8,7 @@
   ==============================================================================
 */
 
+#include "gui/fonts.h"
 #include "gui/BlocksLookAndFeel.h"
 
 #include "settings/Constants.h"
@@ -124,7 +125,7 @@ void BlocksLookAndFeel::drawButtonText(Graphics& graphics, TextButton& button, b
   LookAndFeel_V2::drawButtonText(graphics, button, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
 }
 
-Font BlocksLookAndFeel::getTextButtonFont(TextButton& button, int buttonHeight) { return { jmin(16.0f, (float)buttonHeight * 0.6f) }; }
+Font BlocksLookAndFeel::getTextButtonFont(TextButton& button, int buttonHeight) { return gui::font(jmin(16.0f, (float)buttonHeight * 0.6f)); }
 
 Slider::SliderLayout BlocksLookAndFeel::getSliderLayout(Slider& slider) {
   // 1. compute the actually visible textBox size from the slider textBox size and some additional constraints

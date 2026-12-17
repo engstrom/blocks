@@ -8,6 +8,7 @@
   ==============================================================================
 */
 
+#include "gui/fonts.h"
 #include "gui/ConnectionComponent.h"
 #include "settings/Constants.h"
 #include "ui_utils.h"
@@ -49,7 +50,7 @@ ConnectionComponent::ConnectionComponent():
 }
 
 void ConnectionComponent::setupLabel(juce::Label& label, const juce::Justification& justification) {
-  label.setFont(Font(14));
+  label.setFont(gui::font(14));
   label.setJustificationType(justification);
   addAndMakeVisible(label);
 }

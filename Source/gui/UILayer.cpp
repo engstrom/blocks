@@ -8,6 +8,7 @@
   ==============================================================================
 */
 
+#include "gui/fonts.h"
 #include "gui/UILayer.h"
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include "model/ModelConstants.h"
@@ -57,7 +58,7 @@ UILayer::UILayer(juce::MidiKeyboardState& keyboard_state, BlocksSlider::Listener
   update_button_.on_click_ = [this]() { juce::URL("https://www.soonth.com").launchInDefaultBrowser(); };
   addAndMakeVisible(version_label_);
   version_label_.setText(BLOCKS_VERSION, dontSendNotification);
-  version_label_.setFont(juce::Font(13));
+  version_label_.setFont(gui::font(13));
   version_label_.setAlpha(0.25);
   ThemeManager::shared()->addListener(this);
 }

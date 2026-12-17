@@ -8,12 +8,13 @@
   ==============================================================================
 */
 
+#include "gui/fonts.h"
 #include "gui/controls/BlocksButton.h"
 
 BlocksButton::BlocksButton(Colour buttonColour, Type type): type(type) {
   label.setText("trigger", dontSendNotification);
   label.setJustificationType(Justification::centred);
-  label.setFont(Font(13));
+  label.setFont(gui::font(13));
   addAndMakeVisible(label);
   addMouseListener(this, true);
 }

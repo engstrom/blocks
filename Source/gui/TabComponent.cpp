@@ -1,3 +1,4 @@
+#include "gui/fonts.h"
 #include "gui/TabComponent.h"
 #include "gui/TabContainerComponent.h"
 
@@ -9,7 +10,7 @@ TabComponent::TabComponent(int column, int width, GridComponent* grid): BaseTabC
   auto theme = ThemeManager::shared()->getCurrent();
   label.setColour(Label::ColourIds::textColourId, theme.background);
   label.setText("A", NotificationType::dontSendNotification);
-  label.setFont(Font(12, Font::bold));
+  label.setFont(gui::font(12, Font::bold));
   label.setInterceptsMouseClicks(false, false);
   label.setBorderSize(BorderSize<int>(0));
   label.setJustificationType(Justification::centred);

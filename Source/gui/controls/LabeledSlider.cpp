@@ -8,6 +8,7 @@
   ==============================================================================
 */
 
+#include "gui/fonts.h"
 #include "gui/controls/LabeledSlider.h"
 
 LabeledSlider::LabeledSlider(BlocksSlider::Listener* blocks_slider_listener): box_slider_(blocks_slider_listener) {
@@ -16,7 +17,7 @@ LabeledSlider::LabeledSlider(BlocksSlider::Listener* blocks_slider_listener): bo
   addAndMakeVisible(box_slider_);
   label.setText("attack", dontSendNotification);
   label.setJustificationType(Justification::centredLeft);
-  label.setFont(Font(14));
+  label.setFont(gui::font(14));
   ThemeManager::shared()->addListener(this);
   themeChanged(ThemeManager::shared()->getCurrent());
 }

@@ -8,6 +8,7 @@
   ==============================================================================
 */
 
+#include "gui/fonts.h"
 #include "gui/controls/PresetButtonContent.h"
 #include "settings/Constants.h"
 #include "gui/ThemeManager.h"
@@ -28,7 +29,7 @@ void PresetButtonContent::setupLabel(Label& label, String text, Colour color, fl
   label.setText(text, dontSendNotification);
   label.setColour(Label::ColourIds::textColourId, color);
   label.setJustificationType(Justification::centred);
-  label.setFont(Font(fontSize, Font::bold));
+  label.setFont(gui::font(fontSize, Font::bold));
   addAndMakeVisible(label);
 }
 
