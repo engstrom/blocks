@@ -131,7 +131,6 @@ public:
   // *********************************************************
 private:
   int current_preset_index_ = -1;
-  bool editor_ready_ = false;
   std::atomic<int> block_updates_ = 0;
   bool engine_prepared_ = false;
   std::optional<Preset> pending_preset_;
@@ -139,7 +138,6 @@ private:
   ValueBridge* bypass_parameter_;
   double last_seconds_time_;
   MidiKeyboardState keyboard_state_;
-  gui::MainComponent* main_component_;
   PresetManager preset_manager_;
   void loadPreset(Preset preset);
   void setValue(std::string module_id, std::string parameter, float value);

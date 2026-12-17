@@ -250,8 +250,6 @@ juce::AudioProcessorEditor* PluginProcessor::createEditor() {
     TopLevelWindow* w = TopLevelWindow::getTopLevelWindow(0);
     w->setUsingNativeTitleBar(true);
   }
-  main_component_ = &editor->mainComponent;
-  editor_ready_ = true;
   return editor;
 }
 
@@ -503,7 +501,7 @@ void PluginProcessor::loadPreset(Preset preset) {
   }
 
   block_updates_++;
-  if (editor_ready_) main_component_->loadState(preset);
+  if (auto editor = dynamic_cast<PluginEditor*>(getActiveEditor())) editor->mainComponent.loadState(preset);
   pauseProcessing(false);
 }
 
