@@ -461,9 +461,9 @@ void SynthBase::renderAudioToFile(File file, float seconds, float bpm, std::vect
     engine_->noteOn(note, 0.7f, 0, 0);
 
   file.deleteFile();
-  std::unique_ptr<FileOutputStream> file_stream = file.createOutputStream();
+  std::unique_ptr<OutputStream> file_stream = file.createOutputStream();
   juce::WavAudioFormat wav_format;
-  std::unique_ptr<AudioFormatWriter> writer(wav_format.createWriterFor(file_stream.get(), kSampleRate, 2, 16, {}, 0));
+  auto writer = wav_format.createWriterFor(file_stream, AudioFormatWriterOptions().withSampleRate(kSampleRate).withNumChannels(2).withBitsPerSample(16));
 
   int on_samples = seconds * kSampleRate;
   int total_samples = on_samples + seconds * kSampleRate * kFadeRatio;
@@ -548,10 +548,7 @@ void SynthBase::renderAudioToFile(File file, float seconds, float bpm, std::vect
   }
 
   writer->flush();
-  file_stream->flush();
-
   writer = nullptr;
-  file_stream.release();
 }
 
 void SynthBase::renderAudioForResynthesis(float* data, int samples, int note) {
