@@ -40,6 +40,8 @@ Analytics* Analytics::shared() {
 }
 
 void Analytics::sendPOST(const juce::String& urlString, const json& bodyData) {
+  // A source build has an empty token file; without a token there is nowhere valid to report to.
+  if (juce::String(projectToken).trim().isEmpty()) return;
   auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress).withExtraHeaders("Content-Type: application/json");
   juce::URL(urlString).withPOSTData(bodyData.dump()).createInputStream(options);
 }
