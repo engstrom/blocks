@@ -665,7 +665,7 @@ void BlocksVoiceHandler::correctToTime(double seconds) {
   for (int i = 0; i < model::MAX_MODULES_PER_TYPE; ++i)
     lfos_[i]->correctToTime(seconds);
 
-  for (int i = 0; i < kNumRandomLfos; ++i)
+  for (int i = 0; i < model::MAX_MODULES_PER_TYPE; ++i)
     random_lfos_[i]->correctToTime(seconds);
 }
 
