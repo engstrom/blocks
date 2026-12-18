@@ -11,6 +11,7 @@ class Analytics {
 private:
   String sessionID = juce::String::toHexString(juce::Random::getSystemRandom().nextInt64());
   std::string projectToken;
+  bool hasToken() const;
   json baseProperties;
   inline static Analytics* instance;
 public:

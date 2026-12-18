@@ -33,8 +33,11 @@ PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withO
     }
   }
 
-  Analytics::shared()->initProfileIfNeeded();
-  Analytics::shared()->handleLaunch(getWrapperTypeDescription(wrapperType));
+  // A processor created outside a plugin wrapper is a test or tool run, not a user launch.
+  if (wrapperType != wrapperType_Undefined) {
+    Analytics::shared()->initProfileIfNeeded();
+    Analytics::shared()->handleLaunch(getWrapperTypeDescription(wrapperType));
+  }
 
   // for (auto module : getModuleManager().pool.all_modules_) {
   //   for (auto parameter : module->parameters_) {
@@ -77,8 +80,9 @@ PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withO
 }
 
 PluginProcessor::~PluginProcessor() {
+  cancelPendingUpdate();
   midi_manager_ = nullptr;
-  Analytics::shared()->handleQuit();
+  if (wrapperType != wrapperType_Undefined) Analytics::shared()->handleQuit();
   // keyboard_state_ = nullptr;
 }
 
