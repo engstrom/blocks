@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Only superseded PR runs are cancelled; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/linux-deps
+
+      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-release
+
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build
+
+      - name: Render tests
+        env:
+          KEEP_RENDERS: "1"
+          TMPDIR: ${{ runner.temp }}/renders
+        run: |
+          mkdir -p "$TMPDIR"
+          Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
+
+      - name: pluginval
+        shell: bash
+        run: |
+          curl -fsSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
+          echo "c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352  pluginval.zip" | sha256sum -c
+          unzip -q pluginval.zip
+          xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 \
+            --validate build/blocks_artefacts/Release/VST3/blocks.vst3 2>&1 | tee "$RUNNER_TEMP/pluginval.log"
+
+      - name: Keep renders and pluginval log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-test-output
+          path: |
+            ${{ runner.temp }}/renders
+            ${{ runner.temp }}/pluginval.log
+          if-no-files-found: ignore
+
+  leak-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/linux-deps
+
+      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-asan
+
+      # Creates and destroys one instance under AddressSanitizer; any leak fails the job.
+      - name: Build renderer with AddressSanitizer
+        run: |
+          cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g -fno-omit-frame-pointer -fsanitize=address" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address
+          cmake --build build-asan --target blocks_render
+
+      - name: Leak check
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: build-asan/blocks_render_artefacts/RelWithDebInfo/blocks_render render "Assets/phritz a kick.blocks" leak-check.flac
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # Without a target, the build targets the runner's macOS 15, where JUCE 7 uses an API Apple made unavailable.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: macos-release
+
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          # A bare --parallel means unlimited make jobs, which exhausts the runner's memory.
+          cmake --build build --parallel 3
+
+  # No compiler cache here: the Visual Studio generator ignores CMAKE_<LANG>_COMPILER_LAUNCHER.
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build
+        run: |
+          cmake -B build
+          cmake --build build --config Release --parallel
