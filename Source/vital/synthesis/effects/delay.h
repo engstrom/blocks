@@ -150,7 +150,7 @@ protected:
   Delay& operator=(const Delay&) = delete;
 
   // std::unique_ptr<MemoryType> memory_;
-  MemoryType* memory_;
+  MemoryType* memory_ = nullptr;
   poly_float last_frequency_;
   poly_float feedback_;
   poly_float wet_;
