@@ -90,7 +90,7 @@ void Reverb::setupBuffersForSampleRate(int sample_rate) {
   max_feedback_size_ = max_feedback_size;
   feedback_mask_ = max_feedback_size_ - 1;
   for (int i = 0; i < kNetworkSize; ++i) {
-    feedback_memories_[i] = new mono_float[max_feedback_size_ + kExtraLookupSample];
+    feedback_memories_[i] = new mono_float[max_feedback_size_ + kExtraLookupSample]();
     feedback_lookups_[i] = feedback_memories_[i] + 1;
   }
 
@@ -98,7 +98,7 @@ void Reverb::setupBuffersForSampleRate(int sample_rate) {
   poly_allpass_mask_ = max_allpass_size_ - 1;
   allpass_mask_ = max_allpass_size_ * poly_float::kSize - 1;
   for (int i = 0; i < kNetworkContainers; ++i)
-    allpass_lookups_[i] = new poly_float[max_allpass_size_];
+    allpass_lookups_[i] = new poly_float[max_allpass_size_]();
 
   write_index_ &= feedback_mask_;
 }
