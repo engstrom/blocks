@@ -14,11 +14,14 @@
 std::string PresetManager::presetToString(Preset presetData) { return coder->encode(presetData); }
 std::optional<Preset> PresetManager::stringToPreset(std::string preset) { return coder->decode(preset); }
 
-PresetManager::PresetManager(): coder(new PresetCoder()) {
+PresetManager::PresetManager(): coder(std::make_unique<PresetCoder>()) {
   setPresetsDirectory();
   loadPresetsDirectory();
   loadStockPresets();
 }
+
+// Defined here, where PresetCoder is complete, so unique_ptr can delete it.
+PresetManager::~PresetManager() = default;
 
 void PresetManager::setPresetsDirectory() {
   File homeDirectory = File::getSpecialLocation(File::userHomeDirectory);
