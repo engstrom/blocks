@@ -44,6 +44,37 @@ jobs:
           xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 \
             --validate build/blocks_artefacts/Release/VST3/blocks.vst3
 
+  leak-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build \
+            libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libglu1-mesa-dev mesa-common-dev
+
+      # Creates and destroys one instance under AddressSanitizer; any leak fails the job.
+      - name: Build renderer with AddressSanitizer
+        if: hashFiles('Tests/render/run.sh') != ''
+        run: |
+          cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g -fno-omit-frame-pointer -fsanitize=address" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address
+          cmake --build build-asan --target blocks_render
+
+      - name: Leak check
+        if: hashFiles('Tests/render/run.sh') != ''
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: build-asan/blocks_render_artefacts/RelWithDebInfo/blocks_render render "Assets/phritz a kick.blocks" leak-check.flac
+
   macos:
     runs-on: macos-15
     timeout-minutes: 60
