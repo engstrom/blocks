@@ -207,8 +207,8 @@ void BlocksVoiceHandler::init() {
     createStatusOutput(name, macros[i]);
   }
 
-  for (int i = 0; i < kNumRandomLfos; ++i) {
-    std::string name = "random_";
+  for (int i = 0; i < model::MAX_MODULES_PER_TYPE; ++i) {
+    std::string name = "random_" + std::to_string(i + 1);
     data_->mod_sources[name] = random_lfos_[i]->output();
     createStatusOutput(name, random_lfos_[i]->output());
   }
@@ -677,7 +677,7 @@ void BlocksVoiceHandler::disableUnnecessaryModSources() {
   for (int i = 1; i < model::MAX_MODULES_PER_TYPE; ++i)
     envelopes_[i]->enable(false);
 
-  for (int i = 0; i < kNumRandomLfos; ++i)
+  for (int i = 0; i < model::MAX_MODULES_PER_TYPE; ++i)
     random_lfos_[i]->enable(false);
 
   random_->enable(false);
