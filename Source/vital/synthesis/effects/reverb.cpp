@@ -64,12 +64,29 @@ feedback_mask_(0), allpass_mask_(0), poly_allpass_mask_(0) {
   // DBG("Reverb::Reverb()");
 }
 
+Reverb::~Reverb() {
+  freeBuffers();
+  delete memory_;
+}
+
+void Reverb::freeBuffers() {
+  for (auto& memory : feedback_memories_) {
+    delete[] memory;
+    memory = nullptr;
+  }
+  for (auto& lookup : allpass_lookups_) {
+    delete[] lookup;
+    lookup = nullptr;
+  }
+}
+
 void Reverb::setupBuffersForSampleRate(int sample_rate) {
   int buffer_scale = getBufferScale(sample_rate);
   int max_feedback_size = buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower));
   if (max_feedback_size_ == max_feedback_size)
     return;
 
+  freeBuffers();
   max_feedback_size_ = max_feedback_size;
   feedback_mask_ = max_feedback_size_ - 1;
   for (int i = 0; i < kNetworkSize; ++i) {
@@ -436,6 +453,9 @@ void Reverb::reset(poly_mask mask) {
 
 Processor* Reverb::clone() const {
   auto new_reverb = new Reverb(*this);
+  // The copy points at this reverb's buffers; drop them so it allocates its own instead of freeing ours.
+  for (auto& memory : new_reverb->feedback_memories_) memory = nullptr;
+  for (auto& lookup : new_reverb->allpass_lookups_) lookup = nullptr;
   new_reverb->max_feedback_size_ = 0;
   new_reverb->memory_ = new StereoMemory(kMaxSampleRate); 
 

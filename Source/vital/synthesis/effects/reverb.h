@@ -63,7 +63,7 @@ public:
   };
 
   Reverb();
-  virtual ~Reverb() { }
+  virtual ~Reverb();
 
   void process(int num_samples) override;
   void processWithInput(const poly_float* audio_in, int num_samples) override;
@@ -105,10 +105,12 @@ public:
   }
 
   virtual Processor* clone() const override;
-  StereoMemory* memory_;
+  void freeBuffers();
+  // Raw pointers so clone() can copy-construct; each Reverb owns and frees its own buffers.
+  StereoMemory* memory_ = nullptr;
   poly_float decays_[kNetworkContainers];
-  poly_float* allpass_lookups_[kNetworkContainers];
-  mono_float* feedback_memories_[kNetworkSize];
+  poly_float* allpass_lookups_[kNetworkContainers] = {};
+  mono_float* feedback_memories_[kNetworkSize] = {};
   mono_float* feedback_lookups_[kNetworkSize];
   int max_feedback_size_;
 private:
