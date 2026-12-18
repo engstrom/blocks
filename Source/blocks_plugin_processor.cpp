@@ -405,13 +405,11 @@ std::shared_ptr<model::Block> PluginProcessor::getBlock2(Index index) {
   // return moduleManager.getTab(column);
 // }
 
-#pragma warning(default:4716)
 juce::Array<MPENote> PluginProcessor::editorRequestsCurrentlyPlayingNotes() {
   // return currentlyPlayingNotes;
   return {};
 }
 
-#pragma warning(default:4716)
 juce::Array<int> PluginProcessor::editorRequestsActiveColumns() {
   // return moduleManager.getActiveColumns();
   return {};
@@ -671,7 +669,6 @@ void PluginProcessor::editorSavedPreset(std::string name) {
   current_preset_index_ = preset_manager_.presets.size() - 1;
 }
 
-#pragma warning(default:4716)
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index moduleIndex, int parameterIndex, int modulatorIndex) {
   // auto voice = blockVoices[getCurrentVoiceIndex()];
   // auto processor = voice->getProcessor(moduleIndex);
@@ -684,7 +681,6 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index modu
   return { 0.0f, 0.0f };
 }
 
-#pragma warning(default:4716)
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modulationConnectionIndex) {
   // auto connection = moduleManager.getConnection(modulationConnectionIndex);
   // auto currentVoice = blockVoices[getCurrentVoiceIndex()];
@@ -695,7 +691,6 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modula
   return { 0.0f, 0.0f };
 }
 
-#pragma warning(default:4716)
 Preset PluginProcessor::getStateRepresentation() {
   auto current_state = Preset();
 
