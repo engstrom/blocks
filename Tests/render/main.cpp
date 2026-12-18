@@ -89,8 +89,14 @@ int render(const juce::File& preset_file, const juce::File& out_file) {
   const float rms = std::max(output.getRMSLevel(0, 0, total_samples), output.getRMSLevel(1, 0, total_samples));
 
   out_file.deleteFile();
+  std::unique_ptr<juce::FileOutputStream> stream = out_file.createOutputStream();
+  if (!stream) {
+    std::cerr << "cannot write " << out_file.getFullPathName() << "\n";
+    return 2;
+  }
   juce::FlacAudioFormat flac;
-  std::unique_ptr<juce::AudioFormatWriter> writer(flac.createWriterFor(new juce::FileOutputStream(out_file), kSampleRate, 2, 16, {}, 5));
+  std::unique_ptr<juce::AudioFormatWriter> writer(flac.createWriterFor(stream.get(), kSampleRate, 2, 16, {}, 5));
+  if (writer) stream.release();
   if (!writer || !writer->writeFromAudioSampleBuffer(output, 0, total_samples)) {
     std::cerr << "cannot write " << out_file.getFullPathName() << "\n";
     return 2;
@@ -102,23 +108,25 @@ int render(const juce::File& preset_file, const juce::File& out_file) {
   return finite ? 0 : 1;
 }
 
-bool load(const juce::File& file, juce::AudioBuffer<float>& into) {
+bool load(const juce::File& file, juce::AudioBuffer<float>& into, double& sample_rate) {
   juce::AudioFormatManager formats;
   formats.registerBasicFormats();
   std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
   if (!reader) return false;
+  sample_rate = reader->sampleRate;
   into.setSize((int)reader->numChannels, (int)reader->lengthInSamples);
   return reader->read(&into, 0, (int)reader->lengthInSamples, 0, true, true);
 }
 
 int compare(const juce::File& a_file, const juce::File& b_file, float tolerance_db) {
   juce::AudioBuffer<float> a, b;
-  if (!load(a_file, a) || !load(b_file, b)) {
+  double a_rate = 0.0, b_rate = 0.0;
+  if (!load(a_file, a, a_rate) || !load(b_file, b, b_rate)) {
     std::cerr << "cannot read one of the files\n";
     return 2;
   }
-  if (a.getNumChannels() != b.getNumChannels() || a.getNumSamples() != b.getNumSamples()) {
-    std::cout << a_file.getFileNameWithoutExtension() << ": FAIL, length or channel count differs\n";
+  if (a_rate != b_rate || a.getNumChannels() != b.getNumChannels() || a.getNumSamples() != b.getNumSamples()) {
+    std::cout << a_file.getFileNameWithoutExtension() << ": FAIL, sample rate, length or channel count differs\n";
     return 1;
   }
 
