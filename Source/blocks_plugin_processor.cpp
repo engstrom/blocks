@@ -505,10 +505,15 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   }
 
   block_updates_++;
-  if (notify_editor) {
+  {
     const std::lock_guard<std::mutex> lock(editor_preset_lock_);
-    editor_preset_ = preset;
-    triggerAsyncUpdate();
+    if (notify_editor) {
+      editor_preset_ = preset;
+      triggerAsyncUpdate();
+    } else {
+      // A refresh queued by an earlier host load would overwrite the preset the editor just chose.
+      editor_preset_.reset();
+    }
   }
   pauseProcessing(false);
 }
