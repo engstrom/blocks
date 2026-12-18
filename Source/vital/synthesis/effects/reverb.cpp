@@ -49,9 +49,15 @@ Reverb::Reverb(): Processor(kNumInputs, 1), chorus_phase_(0.0f), chorus_amount_(
 damping_(0.0f), dry_(0.0f), wet_(0.0f), write_index_(0),
 max_allpass_size_(0), max_feedback_size_(0),
 feedback_mask_(0), allpass_mask_(0), poly_allpass_mask_(0) {
-  setupBuffersForSampleRate(kDefaultSampleRate);
-
-  memory_ = new StereoMemory(kMaxSampleRate);
+  // The destructor doesn't run if the constructor throws, so free what was allocated before rethrowing.
+  try {
+    memory_ = new StereoMemory(kMaxSampleRate);
+    setupBuffersForSampleRate(kDefaultSampleRate);
+  } catch (...) {
+    freeBuffers();
+    delete memory_;
+    throw;
+  }
 
   for (int i = 0; i < kNetworkContainers; ++i)
     decays_[i] = 0.0f;
