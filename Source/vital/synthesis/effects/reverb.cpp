@@ -466,18 +466,25 @@ void Reverb::reset(poly_mask mask) {
   }
 }
 
+// A copy points at the original's buffers. Forget them together with the size that goes with them, so the
+// next setupBuffersForSampleRate() allocates its own instead of returning early or freeing the original's.
+void Reverb::forgetCopiedBuffers() {
+  for (auto& memory : feedback_memories_) memory = nullptr;
+  for (auto& lookup : allpass_lookups_) lookup = nullptr;
+  memory_ = nullptr;
+  max_feedback_size_ = 0;
+}
+
 Processor* Reverb::clone() const {
-  auto new_reverb = new Reverb(*this);
-  // The copy points at this reverb's buffers; drop them so it allocates its own instead of freeing ours.
-  for (auto& memory : new_reverb->feedback_memories_) memory = nullptr;
-  for (auto& lookup : new_reverb->allpass_lookups_) lookup = nullptr;
-  new_reverb->max_feedback_size_ = 0;
-  new_reverb->memory_ = new StereoMemory(kMaxSampleRate); 
+  // Owned here until fully set up, so an allocation failure frees the partial clone instead of leaking it.
+  std::unique_ptr<Reverb> new_reverb(new Reverb(*this));
+  new_reverb->forgetCopiedBuffers();
+  new_reverb->memory_ = new StereoMemory(kMaxSampleRate);
 
   // setupBuffersForSampleRate() hands back zeroed buffers, so only the filter and level state needs resetting.
   new_reverb->setupBuffersForSampleRate(kDefaultSampleRate);
   new_reverb->resetState();
 
-  return new_reverb;
+  return new_reverb.release();
 }
 } // namespace vital

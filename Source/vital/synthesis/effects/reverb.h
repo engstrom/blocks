@@ -117,6 +117,7 @@ private:
   Reverb(const Reverb&) = default;
   Reverb& operator=(const Reverb&) = delete;
   void freeBuffers();
+  void forgetCopiedBuffers();
   void resetState();
 
 
