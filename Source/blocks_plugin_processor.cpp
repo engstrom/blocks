@@ -443,11 +443,11 @@ Preset PluginProcessor::editorChangedPreset(int index) {
   }
 
   auto preset = preset_manager_.presets[index];
-  loadPreset(preset);
+  loadPreset(preset, false);
   return preset;
 }
 
-void PluginProcessor::loadPreset(Preset preset) {
+void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   pauseProcessing(true);
   engine_->allSoundsOff();
   clear();
@@ -501,8 +501,23 @@ void PluginProcessor::loadPreset(Preset preset) {
   }
 
   block_updates_++;
-  if (auto editor = dynamic_cast<PluginEditor*>(getActiveEditor())) editor->mainComponent.loadState(preset);
+  if (notify_editor) {
+    const std::lock_guard<std::mutex> lock(editor_preset_lock_);
+    editor_preset_ = preset;
+    triggerAsyncUpdate();
+  }
   pauseProcessing(false);
+}
+
+// Hosts can restore state off the message thread, so the editor is only touched from here.
+void PluginProcessor::handleAsyncUpdate() {
+  std::optional<Preset> preset;
+  {
+    const std::lock_guard<std::mutex> lock(editor_preset_lock_);
+    preset.swap(editor_preset_);
+  }
+  if (!preset) return;
+  if (auto editor = dynamic_cast<PluginEditor*>(getActiveEditor())) editor->mainComponent.loadState(*preset);
 }
 
 void PluginProcessor::clear() {
@@ -754,7 +769,7 @@ std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
   }
   if (current_preset_index_ == previous_index) return {};
   auto preset = preset_manager_.presets[current_preset_index_];
-  loadPreset(preset);
+  loadPreset(preset, false);
   return preset;
 }
 

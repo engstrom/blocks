@@ -17,6 +17,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <mutex>
 
 #include "vital/common/synth_base.h"
 #include "vital/value_bridge.h"
@@ -28,7 +29,7 @@
 
 class ValueBridge;
 
-class PluginProcessor: public SynthBase, public juce::AudioProcessor, public ValueBridge::Listener, public gui::MainComponent::Delegate, public SynthGuiInterface {
+class PluginProcessor: public SynthBase, public juce::AudioProcessor, public ValueBridge::Listener, public gui::MainComponent::Delegate, public SynthGuiInterface, private juce::AsyncUpdater {
 public:
   static constexpr int kSetProgramWaitMilliseconds = 500;
 
@@ -139,7 +140,10 @@ private:
   double last_seconds_time_;
   MidiKeyboardState keyboard_state_;
   PresetManager preset_manager_;
-  void loadPreset(Preset preset);
+  void loadPreset(Preset preset, bool notify_editor = true);
+  void handleAsyncUpdate() override;
+  std::mutex editor_preset_lock_;
+  std::optional<Preset> editor_preset_;
   void setValue(std::string module_id, std::string parameter, float value);
   std::string getStateString();
 
