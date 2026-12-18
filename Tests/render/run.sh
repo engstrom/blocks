@@ -13,6 +13,10 @@ renderer="${1:?usage: run.sh <path-to-blocks_render> [--bless]}"
 mode="${2:-}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 golden="$root/Tests/render/golden"
+if [ -n "$mode" ] && [ "$mode" != "--bless" ]; then
+  echo "unknown option: $mode (usage: run.sh <path-to-blocks_render> [--bless])" >&2
+  exit 2
+fi
 failed=0
 if [ "$mode" != "--bless" ]; then
   out="$(mktemp -d)"
@@ -34,6 +38,17 @@ for preset in "$root"/Assets/*.blocks; do
   "$renderer" render "$preset" "$out/$name.flac" > /dev/null || { echo "$name: FAIL, render exited with an error"; failed=1; continue; }
   "$renderer" compare "$out/$name.flac" "$golden/$name.flac" || failed=1
 done
+
+if [ "$mode" != "--bless" ]; then
+  for reference in "$golden"/*.flac; do
+    [ -e "$reference" ] || continue
+    name="$(basename "$reference" .flac)"
+    if [ ! -f "$root/Assets/$name.blocks" ]; then
+      echo "$name: FAIL, reference has no matching preset in Assets/ (delete it or restore the preset)"
+      failed=1
+    fi
+  done
+fi
 
 [ "$mode" != "--bless" ] && [ "${KEEP_RENDERS:-}" = "1" ] && echo "renders kept in $out"
 exit $failed
