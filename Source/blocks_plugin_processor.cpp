@@ -681,7 +681,6 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index modu
 
 #pragma warning(default:4716)
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modulationConnectionIndex) {
-  auto connection = getModuleManager().getConnection(modulationConnectionIndex);
   // auto connection = moduleManager.getConnection(modulationConnectionIndex);
   // auto currentVoice = blockVoices[getCurrentVoiceIndex()];
 
