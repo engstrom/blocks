@@ -80,6 +80,7 @@ public:
   }
 
   virtual Processor* clone() const override {
+    // The copy shares this delay's memory_ until the next line gives it its own, so nothing may free it in between.
     auto new_delay = new Delay(*this);
     new_delay->memory_ = new MemoryType(memory_->getSize());
     new_delay->hardReset();
@@ -144,6 +145,9 @@ public:
 
 protected:
   Delay(): Processor(0, 0) { }
+  // Only clone() may copy: a plain copy would share memory_ and free it twice.
+  Delay(const Delay&) = default;
+  Delay& operator=(const Delay&) = delete;
 
   // std::unique_ptr<MemoryType> memory_;
   MemoryType* memory_;

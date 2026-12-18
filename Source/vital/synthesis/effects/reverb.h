@@ -105,7 +105,6 @@ public:
   }
 
   virtual Processor* clone() const override;
-  void freeBuffers();
   // Raw pointers so clone() can copy-construct; each Reverb owns and frees its own buffers.
   StereoMemory* memory_ = nullptr;
   poly_float decays_[kNetworkContainers];
@@ -114,6 +113,10 @@ public:
   mono_float* feedback_lookups_[kNetworkSize];
   int max_feedback_size_;
 private:
+  // Only clone() may copy: a plain copy would share the buffers above and free them twice.
+  Reverb(const Reverb&) = default;
+  Reverb& operator=(const Reverb&) = delete;
+  void freeBuffers();
 
 
   OnePoleFilter<> low_shelf_filters_[kNetworkContainers];
