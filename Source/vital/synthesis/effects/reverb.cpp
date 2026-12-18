@@ -20,6 +20,8 @@
 #include "vital/synthesis/lookups/memory.h"
 #include "vital/common/synth_constants.h"
 
+#include <memory>
+
 namespace vital {
 static constexpr float kMaxChorusDrift = 2500.0f;
 static constexpr float kMinDecayTime = 0.1f;
@@ -86,19 +88,28 @@ void Reverb::setupBuffersForSampleRate(int sample_rate) {
   if (max_feedback_size_ == max_feedback_size)
     return;
 
+  // Allocate everything before touching the current buffers, so a failed allocation leaves them usable.
+  int max_allpass_size = buffer_scale * (1 << kBaseAllpassBits);
+  std::unique_ptr<mono_float[]> new_feedback[kNetworkSize];
+  std::unique_ptr<poly_float[]> new_allpass[kNetworkContainers];
+  for (int i = 0; i < kNetworkSize; ++i)
+    new_feedback[i].reset(new mono_float[max_feedback_size + kExtraLookupSample]());
+  for (int i = 0; i < kNetworkContainers; ++i)
+    new_allpass[i].reset(new poly_float[max_allpass_size]());
+
   freeBuffers();
   max_feedback_size_ = max_feedback_size;
   feedback_mask_ = max_feedback_size_ - 1;
   for (int i = 0; i < kNetworkSize; ++i) {
-    feedback_memories_[i] = new mono_float[max_feedback_size_ + kExtraLookupSample]();
+    feedback_memories_[i] = new_feedback[i].release();
     feedback_lookups_[i] = feedback_memories_[i] + 1;
   }
 
-  max_allpass_size_ = buffer_scale * (1 << kBaseAllpassBits);
+  max_allpass_size_ = max_allpass_size;
   poly_allpass_mask_ = max_allpass_size_ - 1;
   allpass_mask_ = max_allpass_size_ * poly_float::kSize - 1;
   for (int i = 0; i < kNetworkContainers; ++i)
-    allpass_lookups_[i] = new poly_float[max_allpass_size_]();
+    allpass_lookups_[i] = new_allpass[i].release();
 
   write_index_ &= feedback_mask_;
 }
