@@ -63,7 +63,7 @@ public:
   };
 
   Reverb();
-  virtual ~Reverb() { }
+  virtual ~Reverb();
 
   void process(int num_samples) override;
   void processWithInput(const poly_float* audio_in, int num_samples) override;
@@ -105,13 +105,20 @@ public:
   }
 
   virtual Processor* clone() const override;
-  StereoMemory* memory_;
+  // Raw pointers so clone() can copy-construct; each Reverb owns and frees its own buffers.
+  StereoMemory* memory_ = nullptr;
   poly_float decays_[kNetworkContainers];
-  poly_float* allpass_lookups_[kNetworkContainers];
-  mono_float* feedback_memories_[kNetworkSize];
+  poly_float* allpass_lookups_[kNetworkContainers] = {};
+  mono_float* feedback_memories_[kNetworkSize] = {};
   mono_float* feedback_lookups_[kNetworkSize];
   int max_feedback_size_;
 private:
+  // Only clone() may copy: a plain copy would share the buffers above and free them twice.
+  Reverb(const Reverb&) = default;
+  Reverb& operator=(const Reverb&) = delete;
+  void freeBuffers();
+  void forgetCopiedBuffers();
+  void resetState();
 
 
   OnePoleFilter<> low_shelf_filters_[kNetworkContainers];

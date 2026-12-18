@@ -11,15 +11,17 @@
 #pragma once
 #include "model/PresetInfo.h"
 #include "BinaryData.h"
+#include <memory>
 
 class PresetCoder;
 class PresetManager {
 private:
   File presetsDirectory;
-  PresetCoder* coder;
+  std::unique_ptr<PresetCoder> coder;
 public:
   std::vector<Preset> presets;
   PresetManager();
+  ~PresetManager();
 
   void save(Preset presetData);
 

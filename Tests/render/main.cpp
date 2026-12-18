@@ -3,9 +3,12 @@
 //
 //   blocks_render render <preset.blocks> <out.flac>
 //   blocks_render compare <a> <b> [max-difference-dB]
+//   blocks_render reverb-check
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "vital/synthesis/effects/reverb.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -140,6 +143,43 @@ int compare(const juce::File& a_file, const juce::File& b_file, float tolerance_
   return pass ? 0 : 1;
 }
 
+bool allZero(const vital::mono_float* data, int count) {
+  return std::all_of(data, data + count, [](vital::mono_float value) { return value == 0.0f; });
+}
+
+// A sample-rate change reallocates the reverb's buffers without a hardReset(), so they must come back zeroed.
+// run.sh sets MALLOC_PERTURB_ so an unzeroed buffer holds junk rather than whatever fresh pages contain.
+int reverbCheck() {
+  vital::Reverb reverb;
+  int current_rate = vital::kDefaultSampleRate;
+  for (int sample_rate : { 96000, 44100, 192000 }) {
+    const int feedback_size = reverb.max_feedback_size_ + vital::Reverb::kExtraLookupSample;
+    const int allpass_size = reverb.getBufferScale(current_rate) * (1 << vital::Reverb::kBaseAllpassBits) * vital::poly_float::kSize;
+    for (auto memory : reverb.feedback_memories_) std::fill(memory, memory + feedback_size, 1.0f);
+    for (auto lookup : reverb.allpass_lookups_) std::fill((vital::mono_float*)lookup, (vital::mono_float*)lookup + allpass_size, 1.0f);
+
+    reverb.setSampleRate(sample_rate);
+    current_rate = sample_rate;
+
+    const int new_feedback_size = reverb.max_feedback_size_ + vital::Reverb::kExtraLookupSample;
+    const int new_allpass_size = reverb.getBufferScale(sample_rate) * (1 << vital::Reverb::kBaseAllpassBits) * vital::poly_float::kSize;
+    for (auto memory : reverb.feedback_memories_) {
+      if (!allZero(memory, new_feedback_size)) {
+        std::cout << "reverb-check: FAIL, feedback buffer not cleared after switching to " << sample_rate << " Hz\n";
+        return 1;
+      }
+    }
+    for (auto lookup : reverb.allpass_lookups_) {
+      if (!allZero((const vital::mono_float*)lookup, new_allpass_size)) {
+        std::cout << "reverb-check: FAIL, allpass buffer not cleared after switching to " << sample_rate << " Hz\n";
+        return 1;
+      }
+    }
+  }
+  std::cout << "reverb-check: ok\n";
+  return 0;
+}
+
 }
 
 int main(int argc, char* argv[]) {
@@ -153,6 +193,9 @@ int main(int argc, char* argv[]) {
     return compare(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]), juce::File::getCurrentWorkingDirectory().getChildFile(args[2]),
                    args.size() == 4 ? args[3].getFloatValue() : kDefaultToleranceDb);
 
-  std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n";
+  if (args.size() == 1 && args[0] == "reverb-check")
+    return reverbCheck();
+
+  std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n";
   return 2;
 }

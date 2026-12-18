@@ -44,8 +44,8 @@ void Delay<MemoryType>::hardReset() {
 
 template<class MemoryType>
 void Delay<MemoryType>::setMaxSamples(int max_samples) {
+  delete memory_;
   memory_ = new MemoryType(max_samples);
-  // std::make_unique<MemoryType>(max_samples);
   period_ = utils::min(period_, max_samples - 1);
 }
 

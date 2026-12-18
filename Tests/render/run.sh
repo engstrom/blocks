@@ -40,6 +40,9 @@ for preset in "$root"/Assets/*.blocks; do
 done
 
 if [ "$mode" != "--bless" ]; then
+  # On glibc, fill new allocations with junk and keep the reverb's buffers off fresh (zeroed) mmap pages.
+  MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.mmap_threshold=33554432 "$renderer" reverb-check || failed=1
+
   for reference in "$golden"/*.flac; do
     [ -e "$reference" ] || continue
     name="$(basename "$reference" .flac)"

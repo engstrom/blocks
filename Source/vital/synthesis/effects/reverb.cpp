@@ -20,6 +20,8 @@
 #include "vital/synthesis/lookups/memory.h"
 #include "vital/common/synth_constants.h"
 
+#include <memory>
+
 namespace vital {
 static constexpr float kMaxChorusDrift = 2500.0f;
 static constexpr float kMinDecayTime = 0.1f;
@@ -47,9 +49,15 @@ Reverb::Reverb(): Processor(kNumInputs, 1), chorus_phase_(0.0f), chorus_amount_(
 damping_(0.0f), dry_(0.0f), wet_(0.0f), write_index_(0),
 max_allpass_size_(0), max_feedback_size_(0),
 feedback_mask_(0), allpass_mask_(0), poly_allpass_mask_(0) {
-  setupBuffersForSampleRate(kDefaultSampleRate);
-
-  memory_ = new StereoMemory(kMaxSampleRate);
+  // The destructor doesn't run if the constructor throws, so free what was allocated before rethrowing.
+  try {
+    memory_ = new StereoMemory(kMaxSampleRate);
+    setupBuffersForSampleRate(kDefaultSampleRate);
+  } catch (...) {
+    freeBuffers();
+    delete memory_;
+    throw;
+  }
 
   for (int i = 0; i < kNetworkContainers; ++i)
     decays_[i] = 0.0f;
@@ -64,24 +72,50 @@ feedback_mask_(0), allpass_mask_(0), poly_allpass_mask_(0) {
   // DBG("Reverb::Reverb()");
 }
 
+Reverb::~Reverb() {
+  freeBuffers();
+  delete memory_;
+}
+
+void Reverb::freeBuffers() {
+  for (auto& memory : feedback_memories_) {
+    delete[] memory;
+    memory = nullptr;
+  }
+  for (auto& lookup : allpass_lookups_) {
+    delete[] lookup;
+    lookup = nullptr;
+  }
+}
+
 void Reverb::setupBuffersForSampleRate(int sample_rate) {
   int buffer_scale = getBufferScale(sample_rate);
   int max_feedback_size = buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower));
   if (max_feedback_size_ == max_feedback_size)
     return;
 
+  // Allocate everything before touching the current buffers, so a failed allocation leaves them usable.
+  int max_allpass_size = buffer_scale * (1 << kBaseAllpassBits);
+  std::unique_ptr<mono_float[]> new_feedback[kNetworkSize];
+  std::unique_ptr<poly_float[]> new_allpass[kNetworkContainers];
+  for (int i = 0; i < kNetworkSize; ++i)
+    new_feedback[i].reset(new mono_float[max_feedback_size + kExtraLookupSample]());
+  for (int i = 0; i < kNetworkContainers; ++i)
+    new_allpass[i].reset(new poly_float[max_allpass_size]());
+
+  freeBuffers();
   max_feedback_size_ = max_feedback_size;
   feedback_mask_ = max_feedback_size_ - 1;
   for (int i = 0; i < kNetworkSize; ++i) {
-    feedback_memories_[i] = new mono_float[max_feedback_size_ + kExtraLookupSample];
+    feedback_memories_[i] = new_feedback[i].release();
     feedback_lookups_[i] = feedback_memories_[i] + 1;
   }
 
-  max_allpass_size_ = buffer_scale * (1 << kBaseAllpassBits);
+  max_allpass_size_ = max_allpass_size;
   poly_allpass_mask_ = max_allpass_size_ - 1;
   allpass_mask_ = max_allpass_size_ * poly_float::kSize - 1;
   for (int i = 0; i < kNetworkContainers; ++i)
-    allpass_lookups_[i] = new poly_float[max_allpass_size_];
+    allpass_lookups_[i] = new_allpass[i].release();
 
   write_index_ &= feedback_mask_;
 }
@@ -385,6 +419,20 @@ void Reverb::setOversampleAmount(int oversample_amount) {
 }
 
 void Reverb::hardReset() {
+  resetState();
+
+  for (int n = 0; n < kNetworkContainers; ++n) {
+    for (int i = 0; i < max_allpass_size_; ++i)
+      allpass_lookups_[n][i] = 0.0f;
+  }
+
+  for (int n = 0; n < kNetworkSize; ++n) {
+    for (int i = 0; i < max_feedback_size_ + kExtraLookupSample; ++i)
+      feedback_memories_[n][i] = 0.0f;
+  }
+}
+
+void Reverb::resetState() {
   wet_ = 0.0f;
   dry_ = 0.0f;
   low_pre_filter_.reset(constants::kFullMask);
@@ -395,16 +443,6 @@ void Reverb::hardReset() {
     low_shelf_filters_[i].reset(constants::kFullMask);
     high_shelf_filters_[i].reset(constants::kFullMask);
     decays_[i] = 0.0f;
-  }
-
-  for (int n = 0; n < kNetworkContainers; ++n) {
-    for (int i = 0; i < max_allpass_size_; ++i)
-      allpass_lookups_[n][i] = 0.0f;
-  }
-
-  for (int n = 0; n < kNetworkSize; ++n) {
-    for (int i = 0; i < max_feedback_size_ + kExtraLookupSample; ++i)
-      feedback_memories_[n][i] = 0.0f;
   }
 }
 
@@ -434,14 +472,25 @@ void Reverb::reset(poly_mask mask) {
   }
 }
 
+// A copy points at the original's buffers. Forget them together with the size that goes with them, so the
+// next setupBuffersForSampleRate() allocates its own instead of returning early or freeing the original's.
+void Reverb::forgetCopiedBuffers() {
+  for (auto& memory : feedback_memories_) memory = nullptr;
+  for (auto& lookup : allpass_lookups_) lookup = nullptr;
+  memory_ = nullptr;
+  max_feedback_size_ = 0;
+}
+
 Processor* Reverb::clone() const {
-  auto new_reverb = new Reverb(*this);
-  new_reverb->max_feedback_size_ = 0;
-  new_reverb->memory_ = new StereoMemory(kMaxSampleRate); 
+  // Owned here until fully set up, so an allocation failure frees the partial clone instead of leaking it.
+  std::unique_ptr<Reverb> new_reverb(new Reverb(*this));
+  new_reverb->forgetCopiedBuffers();
+  new_reverb->memory_ = new StereoMemory(kMaxSampleRate);
 
+  // setupBuffersForSampleRate() hands back zeroed buffers, so only the filter and level state needs resetting.
   new_reverb->setupBuffersForSampleRate(kDefaultSampleRate);
-  new_reverb->hardReset();
+  new_reverb->resetState();
 
-  return new_reverb;
+  return new_reverb.release();
 }
 } // namespace vital
