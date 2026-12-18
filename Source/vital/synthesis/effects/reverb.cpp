@@ -413,6 +413,20 @@ void Reverb::setOversampleAmount(int oversample_amount) {
 }
 
 void Reverb::hardReset() {
+  resetState();
+
+  for (int n = 0; n < kNetworkContainers; ++n) {
+    for (int i = 0; i < max_allpass_size_; ++i)
+      allpass_lookups_[n][i] = 0.0f;
+  }
+
+  for (int n = 0; n < kNetworkSize; ++n) {
+    for (int i = 0; i < max_feedback_size_ + kExtraLookupSample; ++i)
+      feedback_memories_[n][i] = 0.0f;
+  }
+}
+
+void Reverb::resetState() {
   wet_ = 0.0f;
   dry_ = 0.0f;
   low_pre_filter_.reset(constants::kFullMask);
@@ -423,16 +437,6 @@ void Reverb::hardReset() {
     low_shelf_filters_[i].reset(constants::kFullMask);
     high_shelf_filters_[i].reset(constants::kFullMask);
     decays_[i] = 0.0f;
-  }
-
-  for (int n = 0; n < kNetworkContainers; ++n) {
-    for (int i = 0; i < max_allpass_size_; ++i)
-      allpass_lookups_[n][i] = 0.0f;
-  }
-
-  for (int n = 0; n < kNetworkSize; ++n) {
-    for (int i = 0; i < max_feedback_size_ + kExtraLookupSample; ++i)
-      feedback_memories_[n][i] = 0.0f;
   }
 }
 
@@ -470,8 +474,9 @@ Processor* Reverb::clone() const {
   new_reverb->max_feedback_size_ = 0;
   new_reverb->memory_ = new StereoMemory(kMaxSampleRate); 
 
+  // setupBuffersForSampleRate() hands back zeroed buffers, so only the filter and level state needs resetting.
   new_reverb->setupBuffersForSampleRate(kDefaultSampleRate);
-  new_reverb->hardReset();
+  new_reverb->resetState();
 
   return new_reverb;
 }
