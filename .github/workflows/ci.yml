@@ -55,7 +55,8 @@ jobs:
       - name: Build
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel
+          # A bare --parallel means unlimited make jobs, which exhausts the runner's memory.
+          cmake --build build --parallel 3
 
   windows:
     runs-on: windows-2022
