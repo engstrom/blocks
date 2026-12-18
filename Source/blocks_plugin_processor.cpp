@@ -33,8 +33,11 @@ PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withO
     }
   }
 
-  Analytics::shared()->initProfileIfNeeded();
-  Analytics::shared()->handleLaunch(getWrapperTypeDescription(wrapperType));
+  // A processor created outside a plugin wrapper is a test or tool run, not a user launch.
+  if (wrapperType != wrapperType_Undefined) {
+    Analytics::shared()->initProfileIfNeeded();
+    Analytics::shared()->handleLaunch(getWrapperTypeDescription(wrapperType));
+  }
 
   // for (auto module : getModuleManager().pool.all_modules_) {
   //   for (auto parameter : module->parameters_) {
@@ -77,8 +80,9 @@ PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withO
 }
 
 PluginProcessor::~PluginProcessor() {
+  cancelPendingUpdate();
   midi_manager_ = nullptr;
-  Analytics::shared()->handleQuit();
+  if (wrapperType != wrapperType_Undefined) Analytics::shared()->handleQuit();
   // keyboard_state_ = nullptr;
 }
 
@@ -250,8 +254,6 @@ juce::AudioProcessorEditor* PluginProcessor::createEditor() {
     TopLevelWindow* w = TopLevelWindow::getTopLevelWindow(0);
     w->setUsingNativeTitleBar(true);
   }
-  main_component_ = &editor->mainComponent;
-  editor_ready_ = true;
   return editor;
 }
 
@@ -403,14 +405,14 @@ std::shared_ptr<model::Block> PluginProcessor::getBlock2(Index index) {
   // return moduleManager.getTab(column);
 // }
 
-#pragma warning(default:4716)
 juce::Array<MPENote> PluginProcessor::editorRequestsCurrentlyPlayingNotes() {
   // return currentlyPlayingNotes;
+  return {};
 }
 
-#pragma warning(default:4716)
 juce::Array<int> PluginProcessor::editorRequestsActiveColumns() {
   // return moduleManager.getActiveColumns();
+  return {};
 }
 
 void PluginProcessor::editorRepositionedBlock(Index from, Index to) {
@@ -443,11 +445,11 @@ Preset PluginProcessor::editorChangedPreset(int index) {
   }
 
   auto preset = preset_manager_.presets[index];
-  loadPreset(preset);
+  loadPreset(preset, false);
   return preset;
 }
 
-void PluginProcessor::loadPreset(Preset preset) {
+void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   pauseProcessing(true);
   engine_->allSoundsOff();
   clear();
@@ -501,8 +503,28 @@ void PluginProcessor::loadPreset(Preset preset) {
   }
 
   block_updates_++;
-  if (editor_ready_) main_component_->loadState(preset);
+  {
+    const std::lock_guard<std::mutex> lock(editor_preset_lock_);
+    if (notify_editor) {
+      editor_preset_ = preset;
+      triggerAsyncUpdate();
+    } else {
+      // A refresh queued by an earlier host load would overwrite the preset the editor just chose.
+      editor_preset_.reset();
+    }
+  }
   pauseProcessing(false);
+}
+
+// Hosts can restore state off the message thread, so the editor is only touched from here.
+void PluginProcessor::handleAsyncUpdate() {
+  std::optional<Preset> preset;
+  {
+    const std::lock_guard<std::mutex> lock(editor_preset_lock_);
+    preset.swap(editor_preset_);
+  }
+  if (!preset) return;
+  if (auto editor = dynamic_cast<PluginEditor*>(getActiveEditor())) editor->mainComponent.loadState(*preset);
 }
 
 void PluginProcessor::clear() {
@@ -647,7 +669,6 @@ void PluginProcessor::editorSavedPreset(std::string name) {
   current_preset_index_ = preset_manager_.presets.size() - 1;
 }
 
-#pragma warning(default:4716)
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index moduleIndex, int parameterIndex, int modulatorIndex) {
   // auto voice = blockVoices[getCurrentVoiceIndex()];
   // auto processor = voice->getProcessor(moduleIndex);
@@ -657,22 +678,19 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index modu
   // if (modulationInput)
   //   return { modulationInput->source->getValue(0), modulationInput->connection->getMagnitude() };
 
-  // return { 0.0f, 0.0f };
+  return { 0.0f, 0.0f };
 }
 
-#pragma warning(default:4716)
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modulationConnectionIndex) {
-  auto connection = getModuleManager().getConnection(modulationConnectionIndex);
   // auto connection = moduleManager.getConnection(modulationConnectionIndex);
   // auto currentVoice = blockVoices[getCurrentVoiceIndex()];
 
   // if (auto modulationInput = currentVoice->getModulationInput(connection))
   //   return { modulationInput->source->getValue(0), modulationInput->connection->getMagnitude() };
 
-  // return { 0.0f, 0.0f };
+  return { 0.0f, 0.0f };
 }
 
-#pragma warning(default:4716)
 Preset PluginProcessor::getStateRepresentation() {
   auto current_state = Preset();
 
@@ -754,7 +772,7 @@ std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
   }
   if (current_preset_index_ == previous_index) return {};
   auto preset = preset_manager_.presets[current_preset_index_];
-  loadPreset(preset);
+  loadPreset(preset, false);
   return preset;
 }
 

@@ -130,3 +130,10 @@ target_link_libraries(blocks
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)
+
+# Offline renderer used by Tests/render/run.sh to catch changes in the synth's sound.
+juce_add_console_app(blocks_render PRODUCT_NAME "blocks_render")
+target_sources(blocks_render PRIVATE Tests/render/main.cpp)
+target_compile_definitions(blocks_render PRIVATE $<TARGET_PROPERTY:blocks,COMPILE_DEFINITIONS>)
+target_include_directories(blocks_render PRIVATE $<TARGET_PROPERTY:blocks,INCLUDE_DIRECTORIES>)
+target_link_libraries(blocks_render PRIVATE blocks blocks_binary_data)

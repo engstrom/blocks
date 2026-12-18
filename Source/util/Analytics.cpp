@@ -34,6 +34,9 @@ void Analytics::countAction(const String& message) {
   eventCounter[message]++;
 }
 
+// A source build has an empty token file; without a token there is nowhere valid to report to.
+bool Analytics::hasToken() const { return juce::String(projectToken).trim().isNotEmpty(); }
+
 Analytics* Analytics::shared() {
   if (instance == nullptr) instance = new Analytics();
   return instance;
@@ -45,6 +48,7 @@ void Analytics::sendPOST(const juce::String& urlString, const json& bodyData) {
 }
 
 void Analytics::handleQuit() {
+  if (!hasToken()) return;
   UserSettings::shared()->set("SessionEndTimestamp", Time::getCurrentTime().toMilliseconds() / 1000);
   UserSettings::shared()->set("session_id", sessionID);
 
@@ -56,6 +60,7 @@ void Analytics::handleQuit() {
 }
 
 void Analytics::handleLaunch(String wrapperType) {
+  if (!hasToken()) return;
   setProperty("WrapperType", wrapperType);
 
   auto emptyString = juce::String("");
@@ -78,6 +83,7 @@ void Analytics::handleLaunch(String wrapperType) {
 }
 
 void Analytics::initProfileIfNeeded() {
+  if (!hasToken()) return;
   auto falseString = juce::String("false");
   auto initialized = UserSettings::shared()->getString("ProfileInitialized", falseString);
   if (initialized == "true") return;
@@ -105,6 +111,7 @@ void Analytics::initProfileIfNeeded() {
 }
 
 void Analytics::sendEvent(const String& eventName, std::optional<std::string> customSessionID, std::optional<json> extraProperties) {
+  if (!hasToken()) return;
   auto req = [this, eventName, customSessionID, extraProperties] {
     json event;
     event["event"] = eventName.toStdString();

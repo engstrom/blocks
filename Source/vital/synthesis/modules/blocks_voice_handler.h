@@ -157,7 +157,7 @@ public:
   LineGenerator lfo_sources_[model::MAX_MODULES_PER_TYPE];
 
   TriggerRandom* random_;
-  RandomLfoModule* random_lfos_[kNumRandomLfos];
+  RandomLfoModule* random_lfos_[model::MAX_MODULES_PER_TYPE];
 
   LineMap* note_mapping_;
   LineMap* velocity_mapping_;

@@ -46,6 +46,17 @@ This will result in a release build in the build directory.
 
 For more detailed instructions please refer to the [JUCE CMake API](https://github.com/juce-framework/JUCE/blob/master/docs/CMake%20API.md)
 
+## Render tests
+
+`blocks_render` plays a fixed phrase through every preset in `Assets/` without opening a window, and `Tests/render/run.sh` compares the result with the references in `Tests/render/golden/`.
+
+```
+cmake --build build --target blocks_render
+Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
+```
+
+If a change is meant to alter the sound, listen to the new renders and then update the references with `--bless`.
+
 ## How to use
 
 [**Playthrough**](https://youtu.be/f-hJaOvzaT4?si=DZZIarRXv_In-7eQ)
