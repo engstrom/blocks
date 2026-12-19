@@ -1,3 +1,4 @@
+#include "gui/fonts.h"
 #include "gui/controls/LabelButton.h"
 
 LabelButton::~LabelButton() {
@@ -9,7 +10,7 @@ LabelButton::LabelButton() {
   orbit = false;
   addAndMakeVisible(content);
   text.setJustificationType(Justification::centred);
-  text.setFont(Font(fontSize));
+  text.setFont(gui::font(fontSize));
   text.setInterceptsMouseClicks(false, false);
   content.addAndMakeVisible(text);
   content.setInterceptsMouseClicks(false, false);
@@ -21,7 +22,7 @@ void LabelButton::selectedAnimation(float value, float progress) {
   getContent()->setBounds(getLocalBounds().expanded(value * 2));
 
   float size = jmap(value, 0.0f, 1.0f, fontSize, selectedFontSize);
-  text.setFont(Font(size));
+  text.setFont(gui::font(size));
 
   float brightness = jmap(progress, 0.0f, 1.0f, 0.0f, hoverBrightness);
   text.setColour(Label::ColourIds::textColourId, colour.brighter(brightness));
@@ -31,7 +32,7 @@ void LabelButton::deselectedAnimation(float value, float progress) {
   float brightness = jmap(progress, 0.0f, 1.0f, hoverBrightness, MAX_ORBIT_BRIGHTNESS);
 
   float size = jmap(value, 0.0f, 1.0f, selectedFontSize, fontSize);
-  text.setFont(Font(size));
+  text.setFont(gui::font(size));
 
   text.setColour(Label::ColourIds::textColourId, colour.brighter(brightness));
 }
@@ -39,13 +40,13 @@ void LabelButton::deselectedAnimation(float value, float progress) {
 void LabelButton::deselectedCompletion() {
   getContent()->setBounds(getLocalBounds().reduced(1));
   text.setColour(Label::ColourIds::textColourId, colour);
-  text.setFont(Font(fontSize));
+  text.setFont(gui::font(fontSize));
 }
 
 void LabelButton::selectedCompletion() {
   getContent()->setBounds(getLocalBounds().expanded(1));
   text.setColour(Label::ColourIds::textColourId, colour.brighter(hoverBrightness));
-  text.setFont(Font(selectedFontSize));
+  text.setFont(gui::font(selectedFontSize));
 }
 
 void LabelButton::resized() {

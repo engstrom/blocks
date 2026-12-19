@@ -92,14 +92,14 @@ int render(const juce::File& preset_file, const juce::File& out_file) {
   const float rms = std::max(output.getRMSLevel(0, 0, total_samples), output.getRMSLevel(1, 0, total_samples));
 
   out_file.deleteFile();
-  std::unique_ptr<juce::FileOutputStream> stream = out_file.createOutputStream();
+  std::unique_ptr<juce::OutputStream> stream = out_file.createOutputStream();
   if (!stream) {
     std::cerr << "cannot write " << out_file.getFullPathName() << "\n";
     return 2;
   }
   juce::FlacAudioFormat flac;
-  std::unique_ptr<juce::AudioFormatWriter> writer(flac.createWriterFor(stream.get(), kSampleRate, 2, 16, {}, 5));
-  if (writer) stream.release();
+  // On success the writer takes the stream; on failure it stays here and is freed with it.
+  auto writer = flac.createWriterFor(stream, juce::AudioFormatWriterOptions().withSampleRate(kSampleRate).withNumChannels(2).withBitsPerSample(16).withQualityOptionIndex(5));
   if (!writer || !writer->writeFromAudioSampleBuffer(output, 0, total_samples)) {
     std::cerr << "cannot write " << out_file.getFullPathName() << "\n";
     return 2;

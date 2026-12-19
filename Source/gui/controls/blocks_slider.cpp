@@ -1,3 +1,4 @@
+#include "gui/fonts.h"
 #include "gui/controls/blocks_slider.h"
 #include "gui/ThemeManager.h"
 
@@ -94,7 +95,7 @@ void BlocksSlider::setupLabel() {
   value_label_.setJustificationType(Justification::centred);
   value_label_.setInterceptsMouseClicks(false, false);
   value_label_.setColour(Label::ColourIds::textColourId, Colour(200, 200, 200));
-  value_label_.setFont(Font(13));
+  value_label_.setFont(gui::font(13));
 }
 
 void BlocksSlider::themeChanged(Theme theme) {

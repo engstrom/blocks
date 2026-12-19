@@ -93,7 +93,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      # Without a target, the build targets the runner's macOS 15, where JUCE 7 uses an API Apple made unavailable.
+      # Without a target, the build only runs on the runner's own macOS version. #11 sets the project's minimum.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7

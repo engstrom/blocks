@@ -9,6 +9,7 @@
  */
 
 
+#include "gui/fonts.h"
 #include "gui/BlockComponent.h"
 // #include "model/ModuleParameter.h"
 #include "gui/ThemeManager.h"
@@ -52,7 +53,7 @@ BlockComponent::BlockComponent(Index index): GridItemComponent({ index, Constant
 
 void BlockComponent::setupTitleLabel() {
   titleLabel.setJustificationType(Justification::bottomLeft);
-  titleLabel.setFont(Font(13.0f));
+  titleLabel.setFont(gui::font(13.0f));
   titleLabel.setBorderSize(BorderSize(0));
   titleLabel.setInterceptsMouseClicks(false, false);
   titleLabel.setColour(Label::ColourIds::textColourId, labelColour);

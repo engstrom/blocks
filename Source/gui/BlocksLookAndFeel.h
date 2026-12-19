@@ -31,6 +31,8 @@ public:
 
   void drawButtonText(Graphics& graphics, TextButton& button, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
   Font getTextButtonFont(TextButton& button, int buttonHeight) override;
+  // Keeps JUCE's own fonts (menus, text editors, labels) at their JUCE 7 sizes, like gui::font() does for ours.
+  TypefaceMetricsKind getDefaultMetricsKind() const override { return TypefaceMetricsKind::legacy; }
   Slider::SliderLayout getSliderLayout(Slider& slider) override;
 
   void drawButtonBackground(Graphics& graphics, Button& button, const Colour& backgroundColour, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
