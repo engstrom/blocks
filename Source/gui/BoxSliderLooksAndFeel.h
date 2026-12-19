@@ -13,6 +13,8 @@
 
 class BoxSliderLooksAndFeel: public juce::LookAndFeel_V4 {
 public:
+  // Keeps JUCE's own fonts at their JUCE 7 sizes; see BlocksLookAndFeel.
+  juce::TypefaceMetricsKind getDefaultMetricsKind() const override { return juce::TypefaceMetricsKind::legacy; }
   void drawLinearSlider(juce::Graphics& graphics,
     int x,
     int y,
