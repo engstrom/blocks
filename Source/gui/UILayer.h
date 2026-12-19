@@ -38,7 +38,6 @@ public:
   SVGButton theme_button_;
 
   std::unique_ptr<ModulatorsButton> modulatorsButton;
-  LabelButton update_button_;
   juce::Label version_label_;
 
   ModulationsListBoxModel connections_list_box_model_;
