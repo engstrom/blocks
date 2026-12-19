@@ -16,7 +16,7 @@
 
 ## How to build
 
-Download [CMake](https://cmake.org)
+Download [CMake](https://cmake.org) 3.22 or newer (JUCE 8 requires it)
 
 Clone the repo
 
@@ -56,6 +56,10 @@ Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
 ```
 
 If a change is meant to alter the sound, listen to the new renders and then update the references with `--bless`.
+
+## License
+
+blocks is licensed under the GPL-3.0 (see `LICENSE`). It's built with JUCE 8, whose open-source license is the AGPLv3, so binaries you build and distribute carry AGPLv3 terms.
 
 ## How to use
 
