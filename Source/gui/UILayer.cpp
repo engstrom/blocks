@@ -53,9 +53,6 @@ UILayer::UILayer(juce::MidiKeyboardState& keyboard_state, BlocksSlider::Listener
   connections_list_box_model_.slider_listener_ = listener;
   setInterceptsMouseClicks(false, true);
   setOpaque(false);
-  update_button_.text.setText("update", dontSendNotification);
-  addChildComponent(update_button_);
-  update_button_.on_click_ = [this]() { juce::URL("https://www.soonth.com").launchInDefaultBrowser(); };
   addAndMakeVisible(version_label_);
   version_label_.setText(BLOCKS_VERSION, dontSendNotification);
   version_label_.setFont(gui::font(13));
@@ -143,10 +140,6 @@ void UILayer::resizeSaveAndNewButtons() {
   int newPresetX = preset_button_.getX() - verticalSpacing - buttonSize / 2;
   newPresetButton.setBounds(0, 0, buttonSize, buttonSize);
   newPresetButton.setCentrePosition(newPresetX, preset_button_.getBounds().getCentreY());
-
-  int update_button_width = 50;
-  update_button_.setBounds(0, 0, update_button_width, 23);
-  update_button_.setCentrePosition(saveButton.getRight() + verticalSpacing + update_button_width / 2, preset_button_.getBounds().getCentreY());
 }
 
 void UILayer::resizeSettingsButton() {

@@ -3,7 +3,6 @@
 #include "settings/UserSettings.h"
 #include "module_new.h"
 #include "vital/common/synth_constants.h"
-#include "version_config.h"
 
 using namespace gui;
 MainComponent::MainComponent(juce::MidiKeyboardState& keyboard_state, Delegate* delegate):
@@ -36,18 +35,6 @@ MainComponent::MainComponent(juce::MidiKeyboardState& keyboard_state, Delegate* 
   addAndMakeVisible(selection_rect_);
   note_logger_.listener = this;
   ThemeManager::shared()->set(UserSettings::shared()->getInt("theme", 0));
-  handleUpdateButton();
-}
-
-void gui::MainComponent::handleUpdateButton() {
-  auto req = [this] {
-    auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress);
-    if (auto inputStream = juce::URL("https://blocksbucket.s3.us-east-2.amazonaws.com/version").createInputStream(options); inputStream != nullptr) {
-      const auto version = inputStream->readEntireStreamAsString();
-      juce::MessageManager::callAsync([this, version] { ui_layer_.update_button_.setVisible(version != BLOCKS_VERSION);});
-    }
-  };
-  juce::Thread::launch(req);
 }
 
 void MainComponent::setupColumnControls() {
