@@ -5,7 +5,6 @@
     </picture>
 </div>
 <div align="center">
-<a href="https://mixpanel.com/p/Ky9V6ZTYJY1RDsLxBeAe1T"><img src="https://img.shields.io/badge/Mixpanel-8A2BE2"/></a>
 <a href="https://www.figma.com/file/8SCZaOWGcwhH1PJ5ShqgDg/blocks?type=design&node-id=0%3A1&mode=design&t=GPIl0DrebSVFOv1Q-1"><img src="https://img.shields.io/badge/Figma-FF4E4E"/></a>
 <a href="https://discord.gg/MjkFj859vW"><img src="https://img.shields.io/badge/Discord-5A67EE"/></a>
 <a href="https://www.soonth.com"><img src="https://img.shields.io/badge/Download-AAFF00"/></a>
