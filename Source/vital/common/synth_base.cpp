@@ -462,8 +462,12 @@ void SynthBase::renderAudioToFile(File file, float seconds, float bpm, std::vect
 
   file.deleteFile();
   std::unique_ptr<OutputStream> file_stream = file.createOutputStream();
+  if (file_stream == nullptr)
+    return;
   juce::WavAudioFormat wav_format;
   auto writer = wav_format.createWriterFor(file_stream, AudioFormatWriterOptions().withSampleRate(kSampleRate).withNumChannels(2).withBitsPerSample(16));
+  if (writer == nullptr)
+    return;
 
   int on_samples = seconds * kSampleRate;
   int total_samples = on_samples + seconds * kSampleRate * kFadeRatio;
