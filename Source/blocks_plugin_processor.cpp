@@ -21,7 +21,6 @@
 #include "vital/common/load_save.h"
 #include "vital/synthesis/modules/blocks_voice_handler.h"
 #include "playground.h"
-#include "util/Analytics.h"
 
 PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)), SynthGuiInterface(this, false) {
 
@@ -31,12 +30,6 @@ PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withO
     for (auto& pair : column_control->parameter_map_) {
       column_control->parameter_map_[pair.first]->value_processor = processor->control_map_[pair.first];
     }
-  }
-
-  // A processor created outside a plugin wrapper is a test or tool run, not a user launch.
-  if (wrapperType != wrapperType_Undefined) {
-    Analytics::shared()->initProfileIfNeeded();
-    Analytics::shared()->handleLaunch(getWrapperTypeDescription(wrapperType));
   }
 
   // for (auto module : getModuleManager().pool.all_modules_) {
@@ -82,7 +75,6 @@ PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withO
 PluginProcessor::~PluginProcessor() {
   cancelPendingUpdate();
   midi_manager_ = nullptr;
-  if (wrapperType != wrapperType_Undefined) Analytics::shared()->handleQuit();
   // keyboard_state_ = nullptr;
 }
 
@@ -434,7 +426,6 @@ void PluginProcessor::editorDisconnectedModulation(ID source_id, std::string tar
 void PluginProcessor::editorDisconnectedModulation(int index) {
   auto connection = synth_->getModuleManager().getConnection(index);
   disconnect(connection);
-  // Analytics::shared()->countAction("Modulation Disconnected");
 }
 
 Preset PluginProcessor::editorChangedPreset(int index) {
@@ -554,14 +545,12 @@ void PluginProcessor::clear() {
 }
 
 void PluginProcessor::editorRemovedTab(int column) {
-  // Analytics::shared()->countAction("Tab Removed");
   // removeTab(column);
 }
 
 // #pragma warning(default:4716)
 // std::shared_ptr<Tab> PluginProcessor::editorAddedTab(int column) {
   // auto type = Model::Types::noteTab;
-  // Analytics::shared()->countAction(type + " Tab Added");
   // return moduleManager.addTab(type, column, -1);
 // }
 
@@ -597,7 +586,6 @@ std::shared_ptr<model::Module> PluginProcessor::editorAddedModulator2(std::strin
 }
 
 void PluginProcessor::editorRemovedBlock(Index index) {
-  // Analytics::shared()->countAction("Block Removed");
   removeBlock(index);
 }
 
@@ -633,8 +621,6 @@ std::shared_ptr<model::Block> PluginProcessor::editorAddedBlock2(std::string typ
 // }
 
 void PluginProcessor::editorRepositionedTab(int oldColumn, int newColumn) {
-  // Analytics::shared()->countAction("Tab Repositioned");
-
   // auto tab = moduleManager.getTab(oldColumn);
   // auto columns = tab->getAllColumns();
   // auto currentBlockVoice = blockVoices[getCurrentVoiceIndex()];
@@ -644,13 +630,11 @@ void PluginProcessor::editorRepositionedTab(int oldColumn, int newColumn) {
 }
 
 void PluginProcessor::editorChangedTabLength(int column, int length) {
-  // Analytics::shared()->countAction("Tab Length Changed");
   // auto tab = moduleManager.getTab(column);
   // tab->length = length;
 }
 
 void PluginProcessor::editorChangedBlockLength(Index index, int length) {
-  // Analytics::shared()->countAction("Block Length Changed");
   // auto parent = moduleManager.getBlock(index);
   // auto difference = length - parent->length;
   // bool expanded = difference > 0;
