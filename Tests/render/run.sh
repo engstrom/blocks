@@ -42,6 +42,8 @@ done
 if [ "$mode" != "--bless" ]; then
   # On glibc, fill new allocations with junk and keep the reverb's buffers off fresh (zeroed) mmap pages.
   MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.mmap_threshold=33554432 "$renderer" reverb-check || failed=1
+  # Its sequenced modulation follows the host's position, so a lost clock changes the audio.
+  "$renderer" playhead-check "$root/Assets/emily SEQ silicon greeting.blocks" || failed=1
 
   for reference in "$golden"/*.flac; do
     [ -e "$reference" ] || continue
