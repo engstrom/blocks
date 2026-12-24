@@ -189,13 +189,20 @@ void PluginProcessor::processBlock(AudioSampleBuffer& buffer, MidiBuffer& midi_m
 
   int total_samples = buffer.getNumSamples();
   int num_channels = getTotalNumOutputChannels();
-  if (const auto position_info_ = getPlayHead()->getPosition()) {
-    if (position_info_->getBpm())
-      engine_->setBpm(*position_info_->getBpm());
+  // Hosts may run without a playhead (during scans or offline renders) or leave out any of its fields.
+  // Whatever is missing keeps the current tempo and time.
+  if (auto* play_head = getPlayHead()) {
+    if (const auto position = play_head->getPosition()) {
+      const auto bpm = position->getBpm();
+      if (bpm && *bpm > 0.0) {
+        engine_->setBpm(*bpm);
 
-    if (position_info_->getIsPlaying()) {
-      double bps = (*position_info_->getBpm()) / kSecondsPerMinute;
-      last_seconds_time_ = (*position_info_->getPpqPosition()) / bps;
+        const auto ppq = position->getPpqPosition();
+        if (position->getIsPlaying() && ppq) {
+          double bps = *bpm / kSecondsPerMinute;
+          last_seconds_time_ = *ppq / bps;
+        }
+      }
     }
   }
 

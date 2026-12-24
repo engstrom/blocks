@@ -4,6 +4,7 @@
 //   blocks_render render <preset.blocks> <out.flac>
 //   blocks_render compare <a> <b> [max-difference-dB]
 //   blocks_render reverb-check
+//   blocks_render playhead-check <preset.blocks>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -11,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <string>
+#include <vector>
 
 // Defined by the plugin. Going through it keeps this file from depending on the plugin's own headers.
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
@@ -35,35 +38,36 @@ const NoteEvent kPhrase[] = {
   { 1.80, 60, false }, { 1.80, 64, false }, { 1.80, 67, false },
 };
 
-// The processor dereferences the host playhead without a null check.
-struct StoppedPlayHead: juce::AudioPlayHead {
+// A host playhead whose fields can each be left out, as hosts are allowed to.
+struct TestPlayHead: juce::AudioPlayHead {
+  bool has_position = true;
+  bool playing = false;
+  juce::Optional<double> bpm;
+  juce::Optional<double> ppq;
+
   juce::Optional<PositionInfo> getPosition() const override {
+    if (!has_position) return {};
     PositionInfo info;
-    info.setBpm(120.0);
-    info.setIsPlaying(false);
+    info.setIsPlaying(playing);
+    info.setBpm(bpm);
+    info.setPpqPosition(ppq);
     return info;
   }
 };
 
 float toDb(float gain) { return gain > 0.0f ? 20.0f * std::log10(gain) : -200.0f; }
 
-int render(const juce::File& preset_file, const juce::File& out_file) {
-  auto preset = preset_file.loadFileAsString().toStdString();
-  if (preset.empty()) {
-    std::cerr << "cannot read " << preset_file.getFullPathName() << "\n";
-    return 2;
-  }
-
+// Plays kPhrase through a fresh processor. With no play_head, the processor runs without one, as in some hosts.
+void renderPreset(const std::string& preset, juce::AudioPlayHead* play_head, juce::AudioBuffer<float>& output) {
   std::unique_ptr<juce::AudioProcessor> owned_processor(createPluginFilter());
   auto& processor = *owned_processor;
-  StoppedPlayHead play_head;
-  processor.setPlayHead(&play_head);
+  processor.setPlayHead(play_head);
   processor.setPlayConfigDetails(0, 2, kSampleRate, kBlockSize);
   processor.setStateInformation(preset.data(), (int)preset.size());
   processor.prepareToPlay(kSampleRate, kBlockSize);
 
   const int total_samples = (int)(kLengthSeconds * kSampleRate);
-  juce::AudioBuffer<float> output(2, total_samples);
+  output.setSize(2, total_samples);
   output.clear();
   juce::AudioBuffer<float> block(2, kBlockSize);
 
@@ -82,11 +86,35 @@ int render(const juce::File& preset_file, const juce::File& out_file) {
     for (int channel = 0; channel < 2; channel++) output.copyFrom(channel, start, block, channel, 0, count);
   }
   processor.releaseResources();
+}
 
-  bool finite = true;
-  for (int channel = 0; channel < 2; channel++)
-    for (int i = 0; i < total_samples; i++)
-      if (!std::isfinite(output.getSample(channel, i))) finite = false;
+float largestDifference(const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b) {
+  float worst = 0.0f;
+  for (int channel = 0; channel < std::min(a.getNumChannels(), b.getNumChannels()); channel++)
+    for (int i = 0; i < std::min(a.getNumSamples(), b.getNumSamples()); i++)
+      worst = std::max(worst, std::abs(a.getSample(channel, i) - b.getSample(channel, i)));
+  return worst;
+}
+
+bool isFinite(const juce::AudioBuffer<float>& buffer) {
+  for (int channel = 0; channel < buffer.getNumChannels(); channel++)
+    for (int i = 0; i < buffer.getNumSamples(); i++)
+      if (!std::isfinite(buffer.getSample(channel, i))) return false;
+  return true;
+}
+
+int render(const juce::File& preset_file, const juce::File& out_file) {
+  auto preset = preset_file.loadFileAsString().toStdString();
+  if (preset.empty()) {
+    std::cerr << "cannot read " << preset_file.getFullPathName() << "\n";
+    return 2;
+  }
+
+  juce::AudioBuffer<float> output;
+  renderPreset(preset, nullptr, output);
+  const int total_samples = output.getNumSamples();
+
+  const bool finite = isFinite(output);
 
   const float peak = output.getMagnitude(0, total_samples);
   const float rms = std::max(output.getRMSLevel(0, 0, total_samples), output.getRMSLevel(1, 0, total_samples));
@@ -133,11 +161,7 @@ int compare(const juce::File& a_file, const juce::File& b_file, float tolerance_
     return 1;
   }
 
-  float worst = 0.0f;
-  for (int channel = 0; channel < a.getNumChannels(); channel++)
-    for (int i = 0; i < a.getNumSamples(); i++)
-      worst = std::max(worst, std::abs(a.getSample(channel, i) - b.getSample(channel, i)));
-
+  const float worst = largestDifference(a, b);
   const bool pass = toDb(worst) <= tolerance_db;
   std::cout << a_file.getFileNameWithoutExtension() << ": " << (pass ? "ok" : "FAIL") << ", largest difference " << toDb(worst) << " dB\n";
   return pass ? 0 : 1;
@@ -180,6 +204,95 @@ int reverbCheck() {
   return 0;
 }
 
+// A host may omit the playhead or any of its fields. The processor must then keep its current tempo and time.
+struct PlayHeadCase {
+  const char* name;
+  bool null_play_head;
+  bool has_position;
+  bool playing;
+  juce::Optional<double> bpm;
+  juce::Optional<double> ppq;
+  bool should_match;  // the baseline: stopped at 120 BPM, the engine's default tempo
+};
+
+const PlayHeadCase kPlayHeadCases[] = {
+  { "baseline", false, true, false, 120.0, {}, true },
+  { "no playhead", true, false, false, {}, {}, true },
+  { "no position", false, false, false, {}, {}, true },
+  { "stopped, no tempo", false, true, false, {}, {}, true },
+  { "playing, no tempo or position", false, true, true, {}, {}, true },
+  { "playing, no position", false, true, true, 120.0, {}, true },
+  { "playing, no tempo", false, true, true, {}, 16.0, true },
+  { "playing, zero tempo", false, true, true, 0.0, 16.0, true },
+  // The controls show the preset reacts to both tempo and position, so a lost tempo or time would show up.
+  { "control: stopped at 90 BPM", false, true, false, 90.0, {}, false },
+  { "control: playing at beat 16", false, true, true, 120.0, 16.0, false },
+};
+
+// Renders one case to a 32-bit float WAV. playhead-check runs each case in its own process because a second
+// processor in the same process doesn't render exactly like the first.
+int playheadRender(int index, const juce::File& preset_file, const juce::File& out_file) {
+  auto preset = preset_file.loadFileAsString().toStdString();
+  if (preset.empty() || index < 0 || index >= (int)std::size(kPlayHeadCases)) return 2;
+
+  const auto& test = kPlayHeadCases[index];
+  TestPlayHead play_head;
+  play_head.has_position = test.has_position;
+  play_head.playing = test.playing;
+  play_head.bpm = test.bpm;
+  play_head.ppq = test.ppq;
+  juce::AudioBuffer<float> output;
+  renderPreset(preset, test.null_play_head ? nullptr : &play_head, output);
+
+  out_file.deleteFile();
+  std::unique_ptr<juce::OutputStream> stream = out_file.createOutputStream();
+  if (!stream) return 2;
+  juce::WavAudioFormat wav;
+  auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions().withSampleRate(kSampleRate).withNumChannels(2).withBitsPerSample(32)
+                                                .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+  return writer && writer->writeFromAudioSampleBuffer(output, 0, output.getNumSamples()) ? 0 : 2;
+}
+
+int playheadCheck(const juce::File& preset_file) {
+  const auto self = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+  const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("blocks-playhead-check", "", false);
+  dir.createDirectory();
+
+  std::vector<juce::AudioBuffer<float>> renders(std::size(kPlayHeadCases));
+  for (int i = 0; i < (int)std::size(kPlayHeadCases); i++) {
+    const auto out = dir.getChildFile(juce::String(i) + ".wav");
+    juce::ChildProcess child;
+    double sample_rate = 0.0;
+    if (!child.start(juce::StringArray { self.getFullPathName(), "playhead-render", juce::String(i), preset_file.getFullPathName(), out.getFullPathName() }, 0)
+        || !child.waitForProcessToFinish(120000) || child.getExitCode() != 0 || !load(out, renders[i], sample_rate)) {
+      std::cout << "playhead-check: FAIL, " << kPlayHeadCases[i].name << ": render crashed or exited with an error\n";
+      renders[i].setSize(0, 0);
+    }
+  }
+  dir.deleteRecursively();
+
+  const auto& baseline = renders[0];
+  if (baseline.getNumSamples() == 0) return 1;
+  int failed = 0;
+  for (int i = 0; i < (int)std::size(kPlayHeadCases); i++) {
+    const auto& test = kPlayHeadCases[i];
+    if (renders[i].getNumSamples() == 0) {
+      failed = 1;
+      continue;
+    }
+    const bool finite = isFinite(renders[i]);
+    const float difference = largestDifference(renders[i], baseline);
+    const bool matches = renders[i].getNumSamples() == baseline.getNumSamples() && difference == 0.0f;
+    if (!finite || matches != test.should_match) {
+      std::cout << "playhead-check: FAIL, " << test.name << ": " << (finite ? "" : "non-finite samples, ")
+                << (matches ? "same as the baseline" : "differs from the baseline by up to " + std::to_string(toDb(difference)) + " dB") << "\n";
+      failed = 1;
+    }
+  }
+  if (!failed) std::cout << "playhead-check: ok\n";
+  return failed;
+}
+
 }
 
 int main(int argc, char* argv[]) {
@@ -196,6 +309,14 @@ int main(int argc, char* argv[]) {
   if (args.size() == 1 && args[0] == "reverb-check")
     return reverbCheck();
 
-  std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n";
+  if (args.size() == 2 && args[0] == "playhead-check")
+    return playheadCheck(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]));
+
+  if (args.size() == 4 && args[0] == "playhead-render")
+    return playheadRender(args[1].getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile(args[2]),
+                          juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
+
+  std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
+               "       blocks_render playhead-check <preset.blocks>\n";
   return 2;
 }
