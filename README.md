@@ -1,16 +1,12 @@
 <div alt style="text-align: center; transform: scale(.5);">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/dan-german/blocks/blob/main/packaging/background.png?raw=true" />
-      <img alt="tldraw" src="https://github.com/dan-german/blocks/blob/main/packaging/background.png?raw=true" />
-    </picture>
+  <img alt="Block grid with two oscillators feeding a filter and a delay" src="packaging/background.png" />
 </div>
 <div align="center">
-<a href="https://www.figma.com/file/8SCZaOWGcwhH1PJ5ShqgDg/blocks?type=design&node-id=0%3A1&mode=design&t=GPIl0DrebSVFOv1Q-1"><img src="https://img.shields.io/badge/Figma-FF4E4E"/></a>
-<a href="https://discord.gg/MjkFj859vW"><img src="https://img.shields.io/badge/Discord-5A67EE"/></a>
-<br></br>
-	
+
 **blocks is a modular synthesizer available as standalone, VST3 & AU for Windows, macOS & Linux.**
 </div>
+
+This is a fork of [dan-german/blocks](https://github.com/dan-german/blocks), which hasn't been updated since August 2024. It moves to JUCE 8, fixes crashes and a large memory leak, and removes the analytics and update check. There are no downloads yet, so you'll need to build it yourself.
 
 ## How to build
 
@@ -19,7 +15,7 @@ Download [CMake](https://cmake.org) 3.22 or newer (JUCE 8 requires it)
 Clone the repo
 
 ```
-git clone https://github.com/dan-german/blocks
+git clone https://github.com/engstrom/blocks
 ```
 
 Change to project directory
@@ -61,7 +57,7 @@ blocks is licensed under the GPL-3.0 (see `LICENSE`). It's built with JUCE 8, wh
 
 ## How to use
 
-[**Playthrough**](https://youtu.be/f-hJaOvzaT4?si=DZZIarRXv_In-7eQ)
+[**Playthrough**](https://youtu.be/f-hJaOvzaT4?si=DZZIarRXv_In-7eQ) by the original author, recorded with the original version
 
 At the center lies the block grid, where you can add sound sources and effects. Sound flows downwards, meaning any effect will shape the sound sources above it.
 
@@ -73,4 +69,4 @@ Tabs, placed above the block grid, control which column of blocks activates when
 <img src="./packaging/uml.svg" width="100%">
 
 ## Contributing 
-If you're interested in contributing, [**join our discord channel**](https://discord.gg/MjkFj859vW)!
+Bug reports and ideas go in this repo's [issues](https://github.com/engstrom/blocks/issues). Pull requests are welcome too.
