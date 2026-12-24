@@ -2,14 +2,20 @@
 
 #include "add_remove_check.h"
 #include "blocks_plugin_processor.h"
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <optional>
 #include <thread>
 
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+// Nested because __GLIBC_PREREQ can't even be parsed where it isn't defined.
+#ifdef __GLIBC__
+#if __GLIBC_PREREQ(2, 33)
 #include <malloc.h>
+#define HAS_MALLINFO2 1
+#endif
 #endif
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
@@ -25,7 +31,7 @@ const char* const kEffects[] = { "delay", "reverb", "chorus", "flanger" };
 
 // Heap in use, or nothing where there's no way to ask (sanitizers replace malloc and report zero).
 std::optional<double> heapMb() {
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+#ifdef HAS_MALLINFO2
   const auto info = mallinfo2();
   if (info.uordblks + info.hblkhd > 0) return (info.uordblks + info.hblkhd) / 1e6;
 #endif
