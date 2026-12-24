@@ -28,7 +28,8 @@ if [ -n "$mode" ] && [ "$mode" != "--bless" ]; then
 fi
 failed=0
 if [ "$mode" != "--bless" ]; then
-  out="$(mktemp -d)"
+  # The explicit path is for macOS, whose mktemp ignores TMPDIR.
+  out="$(mktemp -d "${TMPDIR:-/tmp}/blocks-render.XXXXXX")"
   [ "${KEEP_RENDERS:-}" = "1" ] || trap 'rm -rf "$out"' EXIT
 fi
 
