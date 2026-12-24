@@ -4,7 +4,7 @@
 #   Tests/render/run.sh <path-to-blocks_render>           compare against the references
 #   Tests/render/run.sh <path-to-blocks_render> --bless   replace this platform's references
 #
-# Each platform has its own references because the engine's random values and rounding differ between them.
+# Each platform has its own references because the same preset renders with different samples on each one.
 # Without a machine for one, take its renders from the CI run's "<os>-test-output" artifact, uploaded when a job fails.
 #
 # Set KEEP_RENDERS=1 to keep the new renders for listening; otherwise they're deleted on exit.

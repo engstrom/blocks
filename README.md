@@ -42,7 +42,7 @@ For more detailed instructions please refer to the [JUCE CMake API](https://gith
 
 ## Render tests
 
-`blocks_render` plays a fixed phrase through every preset in `Assets/` without opening a window, and `Tests/render/run.sh` compares the result with the references in `Tests/render/golden/`. References are per platform, because the same preset renders with slightly different samples on each one. `run.sh` picks the set that matches the build.
+`blocks_render` plays a fixed phrase through every preset in `Assets/` without opening a window, and `Tests/render/run.sh` compares the result with the references in `Tests/render/golden/`. References are per platform, because the same preset renders with different samples on each one. `run.sh` picks the set that matches the build.
 
 ```
 cmake --build build --target blocks_render
