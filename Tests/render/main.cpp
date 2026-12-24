@@ -5,10 +5,12 @@
 //   blocks_render compare <a> <b> [max-difference-dB]
 //   blocks_render reverb-check
 //   blocks_render playhead-check <preset.blocks>
+//   blocks_render add-remove-check <preset.blocks>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "vital/synthesis/effects/reverb.h"
+#include "add_remove_check.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -312,11 +314,14 @@ int main(int argc, char* argv[]) {
   if (args.size() == 2 && args[0] == "playhead-check")
     return playheadCheck(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]));
 
+  if (args.size() == 2 && args[0] == "add-remove-check")
+    return addRemoveCheck(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]));
+
   if (args.size() == 4 && args[0] == "playhead-render")
     return playheadRender(args[1].getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile(args[2]),
                           juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
 
   std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
-               "       blocks_render playhead-check <preset.blocks>\n";
+               "       blocks_render playhead-check <preset.blocks>\n       blocks_render add-remove-check <preset.blocks>\n";
   return 2;
 }
