@@ -101,9 +101,9 @@ void PluginProcessor::setValueNotifyHost(const std::string& name, vital::mono_fl
   // }
 }
 
-// const juce::CriticalSection& PluginProcessor::getCriticalSection() {
-//   return getCallbackLock();
-// }
+const juce::CriticalSection& PluginProcessor::getCriticalSection() {
+  return getCallbackLock();
+}
 
 void PluginProcessor::pauseProcessing(bool pause) {
   suspendProcessing(pause);
@@ -603,7 +603,7 @@ void PluginProcessor::removeBlock(const Index& index) {
     disconnect(connection);
   }
 
-  getVoiceHandler()->removeBlock(index, block);
+  getVoiceHandler()->removeBlock(index, block, getCriticalSection());
   synth_->getModuleManager().removeBlock(block);
 
   block_updates_++;

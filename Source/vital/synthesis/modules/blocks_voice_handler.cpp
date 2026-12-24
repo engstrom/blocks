@@ -377,8 +377,21 @@ void BlocksVoiceHandler::createDelays() {
   }
 }
 
-void BlocksVoiceHandler::removeBlock(Index index, std::shared_ptr<model::Block> block) {
+std::vector<BufferedEffect*> BlocksVoiceHandler::getBufferedEffects(SynthModule* module) const {
+  std::vector<BufferedEffect*> effects;
+  for (auto copy : getCopies(module))
+    copy->collectBufferedEffects(effects);
+  return effects;
+}
+
+void BlocksVoiceHandler::removeBlock(Index index, std::shared_ptr<model::Block> block, const juce::CriticalSection& audio_lock) {
+  // Declared before the lock so the memory is freed after the audio thread can run again.
+  std::vector<std::unique_ptr<EffectBuffers>> buffers;
+  const juce::ScopedLock lock(audio_lock);
+
   auto processor = processor_matrix_[index.column][index.row];
+  for (auto effect : getBufferedEffects(processor))
+    effect->swapBuffers(buffers.emplace_back());
   processor->enable(false);
 
   if (processor->control_map_.count("on"))
@@ -389,8 +402,32 @@ void BlocksVoiceHandler::removeBlock(Index index, std::shared_ptr<model::Block> 
   // active_processor_map_[block->name] = nullptr;
 }
 
-void BlocksVoiceHandler::addBlock(std::shared_ptr<model::Block> block) {
-  createProcessorForBlock(block);
+void BlocksVoiceHandler::addBlock(std::shared_ptr<model::Block> block, const juce::CriticalSection& audio_lock) {
+  auto module = processor_pool_[block->id.type][0];
+  std::vector<BufferedEffect*> prototype_effects;
+  module->collectBufferedEffects(prototype_effects);
+
+  // Allocating takes too long to do under the lock. A voice can make its copy of the module in the meantime, so count
+  // again before swapping the buffers in.
+  std::vector<std::unique_ptr<EffectBuffers>> buffers;
+  while (true) {
+    size_t num_needed = 0;
+    {
+      const juce::ScopedLock lock(audio_lock);
+      auto effects = getBufferedEffects(module);
+      num_needed = effects.size();
+      if (buffers.size() == num_needed) {
+        for (size_t i = 0; i < num_needed; ++i)
+          effects[i]->swapBuffers(buffers[i]);
+        createProcessorForBlock(block);
+        return;
+      }
+    }
+
+    // Sized by the prototype, because a change of oversampling doesn't reach the voices' copies.
+    while (buffers.size() < num_needed)
+      buffers.push_back(prototype_effects[buffers.size() % prototype_effects.size()]->makeBuffers());
+  }
 }
 
 SynthModule* BlocksVoiceHandler::createProcessorForBlock(std::shared_ptr<model::Block> module) {

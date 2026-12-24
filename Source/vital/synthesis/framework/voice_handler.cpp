@@ -885,6 +885,16 @@ void VoiceHandler::setInactiveNonaccumulatedOutput(Output* output) {
   nonaccumulated_outputs_.remove(pair);
 }
 
+std::vector<SynthModule*> VoiceHandler::getCopies(SynthModule* module) const {
+  std::vector<SynthModule*> copies = { module };
+  for (auto& aggregate_voice : all_aggregate_voices_) {
+    auto router = static_cast<ProcessorRouter*>(aggregate_voice->processor.get());
+    if (auto copy = router->findLocalProcessor(module))
+      copies.push_back(static_cast<SynthModule*>(copy));
+  }
+  return copies;
+}
+
 void VoiceHandler::addParallelVoices() {
   poly_float voice_value = 0.0f;
   for (int i = 0; i < kParallelVoices; ++i) {

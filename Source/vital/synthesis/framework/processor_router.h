@@ -62,6 +62,9 @@ public:
   virtual ProcessorRouter* getPolyRouter();
   virtual void resetFeedbacks(poly_mask reset_mask);
 
+  // Like getLocalProcessor(), but null if this router hasn't made its copy yet.
+  Processor* findLocalProcessor(const Processor* global_processor) const;
+
 protected:
   // When we create a cycle into the ProcessorRouter graph, we must insert
   // a Feedback node and add it here.

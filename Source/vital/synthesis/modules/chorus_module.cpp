@@ -32,7 +32,7 @@ ChorusModule::ChorusModule(const Output* beats_per_second):
   max_samples = kMaxChorusDelay * kMaxSampleRate + 1;
 
   for (int i = 0; i < kMaxDelayPairs; ++i) {
-    delays_[i] = new MultiDelay(max_samples);
+    delays_[i] = new MultiDelay(max_samples, InitialBuffers::kNone);
     addIdleProcessor(delays_[i]);
   }
 }

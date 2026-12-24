@@ -36,6 +36,7 @@ public:
   void init() override;
   void hardReset() override;
   void enable(bool enable) override;
+  void collectBufferedEffects(std::vector<BufferedEffect*>& effects) override;
 
   void setSampleRate(int sample_rate) override;
   void processWithInput(const poly_float* audio_in, int num_samples) override;

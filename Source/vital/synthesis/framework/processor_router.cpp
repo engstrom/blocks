@@ -390,6 +390,11 @@ const Processor* ProcessorRouter::getContext(const Processor* processor) const {
   return context;
 }
 
+Processor* ProcessorRouter::findLocalProcessor(const Processor* global_processor) const {
+  auto found = processors_.find(global_processor);
+  return found == processors_.end() ? nullptr : found->second.second.get();
+}
+
 Processor* ProcessorRouter::getLocalProcessor(const Processor* global_processor) {
   return processors_[global_processor].second.get();
 }

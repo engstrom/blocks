@@ -38,6 +38,9 @@ public:
   void init() override;
   void enable(bool enable) override;
 
+  void collectBufferedEffects(std::vector<BufferedEffect*>& effects) override {
+    effects.insert(effects.end(), std::begin(delays_), std::end(delays_));
+  }
   void process(int num_samples) override;
   void correctToTime(double seconds) override;
   Processor* clone() const override {
