@@ -45,19 +45,12 @@ const poly_float Reverb::kFeedbackDelays[kNetworkContainers] = {
   { 4521.54f, 6518.97f, 5265.56f, 5630.25f }
 };
 
-Reverb::Reverb(): Processor(kNumInputs, 1), chorus_phase_(0.0f), chorus_amount_(0.0f), feedback_(0.0f),
+Reverb::Reverb(InitialBuffers initial_buffers): Processor(kNumInputs, 1), chorus_phase_(0.0f), chorus_amount_(0.0f), feedback_(0.0f),
 damping_(0.0f), dry_(0.0f), wet_(0.0f), write_index_(0),
 max_allpass_size_(0), max_feedback_size_(0),
 feedback_mask_(0), allpass_mask_(0), poly_allpass_mask_(0) {
-  // The destructor doesn't run if the constructor throws, so free what was allocated before rethrowing.
-  try {
-    memory_ = new StereoMemory(kMaxSampleRate);
-    setupBuffersForSampleRate(kDefaultSampleRate);
-  } catch (...) {
-    freeBuffers();
-    delete memory_;
-    throw;
-  }
+  if (initial_buffers == InitialBuffers::kAllocated)
+    exchangeBuffers(*allocateBuffers(kDefaultSampleRate));
 
   for (int i = 0; i < kNetworkContainers; ++i)
     decays_[i] = 0.0f;
@@ -73,51 +66,77 @@ feedback_mask_(0), allpass_mask_(0), poly_allpass_mask_(0) {
 }
 
 Reverb::~Reverb() {
-  freeBuffers();
-  delete memory_;
+  Buffers owned;
+  exchangeBuffers(owned);
 }
 
-void Reverb::freeBuffers() {
-  for (auto& memory : feedback_memories_) {
-    delete[] memory;
-    memory = nullptr;
+void Reverb::allocateNetwork(Buffers& buffers, int buffer_scale) {
+  buffers.max_feedback_size = buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower));
+  buffers.max_allpass_size = buffer_scale * (1 << kBaseAllpassBits);
+  for (auto& feedback : buffers.feedback)
+    feedback.reset(new mono_float[buffers.max_feedback_size + kExtraLookupSample]());
+  for (auto& allpass : buffers.allpass)
+    allpass.reset(new poly_float[buffers.max_allpass_size]());
+}
+
+std::unique_ptr<Reverb::Buffers> Reverb::allocateBuffers(int sample_rate) {
+  auto buffers = std::make_unique<Buffers>();
+  buffers->memory = std::make_unique<StereoMemory>(kMaxSampleRate);
+  allocateNetwork(*buffers, getBufferScale(sample_rate));
+  return buffers;
+}
+
+void Reverb::exchangeNetwork(Buffers& buffers) {
+  for (int i = 0; i < kNetworkSize; ++i) {
+    mono_float* previous = feedback_memories_[i];
+    feedback_memories_[i] = buffers.feedback[i].release();
+    feedback_lookups_[i] = feedback_memories_[i] ? feedback_memories_[i] + 1 : nullptr;
+    buffers.feedback[i].reset(previous);
   }
-  for (auto& lookup : allpass_lookups_) {
-    delete[] lookup;
-    lookup = nullptr;
+  for (int i = 0; i < kNetworkContainers; ++i) {
+    poly_float* previous = allpass_lookups_[i];
+    allpass_lookups_[i] = buffers.allpass[i].release();
+    buffers.allpass[i].reset(previous);
   }
+
+  std::swap(max_feedback_size_, buffers.max_feedback_size);
+  std::swap(max_allpass_size_, buffers.max_allpass_size);
+  feedback_mask_ = max_feedback_size_ - 1;
+  poly_allpass_mask_ = max_allpass_size_ - 1;
+  allpass_mask_ = max_allpass_size_ * poly_float::kSize - 1;
+  write_index_ &= feedback_mask_;
+}
+
+void Reverb::exchangeBuffers(Buffers& buffers) {
+  StereoMemory* previous = memory_;
+  memory_ = buffers.memory.release();
+  buffers.memory.reset(previous);
+  exchangeNetwork(buffers);
+}
+
+std::unique_ptr<EffectBuffers> Reverb::makeBuffers() const {
+  return allocateBuffers(getSampleRate());
+}
+
+void Reverb::swapBuffers(std::unique_ptr<EffectBuffers>& buffers) {
+  if (!buffers)
+    buffers = std::make_unique<Buffers>();
+  exchangeBuffers(*static_cast<Buffers*>(buffers.get()));
+  resetState();
 }
 
 void Reverb::setupBuffersForSampleRate(int sample_rate) {
+  if (memory_ == nullptr)
+    return;
+
   int buffer_scale = getBufferScale(sample_rate);
-  int max_feedback_size = buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower));
-  if (max_feedback_size_ == max_feedback_size)
+  if (max_feedback_size_ == buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower)))
     return;
 
   // Allocate everything before touching the current buffers, so a failed allocation leaves them usable.
-  int max_allpass_size = buffer_scale * (1 << kBaseAllpassBits);
-  std::unique_ptr<mono_float[]> new_feedback[kNetworkSize];
-  std::unique_ptr<poly_float[]> new_allpass[kNetworkContainers];
-  for (int i = 0; i < kNetworkSize; ++i)
-    new_feedback[i].reset(new mono_float[max_feedback_size + kExtraLookupSample]());
-  for (int i = 0; i < kNetworkContainers; ++i)
-    new_allpass[i].reset(new poly_float[max_allpass_size]());
-
-  freeBuffers();
-  max_feedback_size_ = max_feedback_size;
-  feedback_mask_ = max_feedback_size_ - 1;
-  for (int i = 0; i < kNetworkSize; ++i) {
-    feedback_memories_[i] = new_feedback[i].release();
-    feedback_lookups_[i] = feedback_memories_[i] + 1;
-  }
-
-  max_allpass_size_ = max_allpass_size;
-  poly_allpass_mask_ = max_allpass_size_ - 1;
-  allpass_mask_ = max_allpass_size_ * poly_float::kSize - 1;
-  for (int i = 0; i < kNetworkContainers; ++i)
-    allpass_lookups_[i] = new_allpass[i].release();
-
-  write_index_ &= feedback_mask_;
+  Buffers buffers;
+  allocateNetwork(buffers, buffer_scale);
+  exchangeNetwork(buffers);
 }
 
 void Reverb::process(int num_samples) {
@@ -126,6 +145,11 @@ void Reverb::process(int num_samples) {
 }
 
 void Reverb::processWithInput(const poly_float* audio_in, int num_samples) {
+  if (memory_ == nullptr) {
+    utils::zeroBuffer(output()->buffer, num_samples);
+    return;
+  }
+
   for (int i = 0; i < kNetworkSize; ++i)
     wrapFeedbackBuffer(feedback_memories_[i]);
 
@@ -420,6 +444,8 @@ void Reverb::setOversampleAmount(int oversample_amount) {
 
 void Reverb::hardReset() {
   resetState();
+  if (memory_ == nullptr)
+    return;
 
   for (int n = 0; n < kNetworkContainers; ++n) {
     for (int i = 0; i < max_allpass_size_; ++i)
@@ -461,6 +487,9 @@ void Reverb::reset(poly_mask mask) {
     decays_[i] = 0.0f;
   }
 
+  if (memory_ == nullptr)
+    return;
+
   for (int n = 0; n < kNetworkContainers; ++n) {
     for (int i = 0; i < max_allpass_size_; ++i)
       allpass_lookups_[n][i] = utils::maskLoad(allpass_lookups_[n][i], 0.0f, mask);
@@ -472,23 +501,23 @@ void Reverb::reset(poly_mask mask) {
   }
 }
 
-// A copy points at the original's buffers. Forget them together with the size that goes with them, so the
-// next setupBuffersForSampleRate() allocates its own instead of returning early or freeing the original's.
+// A copy points at the original's buffers. Forget them together with the sizes that go with them, so the copy
+// neither uses nor frees them.
 void Reverb::forgetCopiedBuffers() {
   for (auto& memory : feedback_memories_) memory = nullptr;
   for (auto& lookup : allpass_lookups_) lookup = nullptr;
+  for (auto& lookup : feedback_lookups_) lookup = nullptr;
   memory_ = nullptr;
   max_feedback_size_ = 0;
+  max_allpass_size_ = 0;
 }
 
 Processor* Reverb::clone() const {
   // Owned here until fully set up, so an allocation failure frees the partial clone instead of leaking it.
   std::unique_ptr<Reverb> new_reverb(new Reverb(*this));
   new_reverb->forgetCopiedBuffers();
-  new_reverb->memory_ = new StereoMemory(kMaxSampleRate);
-
-  // setupBuffersForSampleRate() hands back zeroed buffers, so only the filter and level state needs resetting.
-  new_reverb->setupBuffersForSampleRate(kDefaultSampleRate);
+  if (memory_)
+    new_reverb->exchangeBuffers(*allocateBuffers(kDefaultSampleRate));
   new_reverb->resetState();
 
   return new_reverb.release();

@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "vital/synthesis/framework/buffered_effect.h"
 #include "vital/synthesis/framework/processor.h"
 
 #include "vital/synthesis/lookups/memory.h"
@@ -24,7 +25,7 @@
 namespace vital {
 
 template<class MemoryType>
-class Delay: public Processor {
+class Delay: public Processor, public BufferedEffect {
 public:
   static constexpr mono_float kSpreadOctaveRange = 8.0f;
   static constexpr mono_float kDefaultPeriod = 100.0f;
@@ -61,8 +62,10 @@ public:
     kUnclampedUnfiltered,
   };
 
-  Delay(int size): Processor(Delay::kNumInputs, 1) {
-    memory_ = new MemoryType(size);// std::make_unique<MemoryType>(size);
+  Delay(int size, InitialBuffers initial_buffers = InitialBuffers::kAllocated):
+      Processor(Delay::kNumInputs, 1), max_samples_(size) {
+    if (initial_buffers == InitialBuffers::kAllocated)
+      memory_ = new MemoryType(size);
     last_frequency_ = 2.0f;
     feedback_ = 0.0f;
     wet_ = 0.0f;
@@ -82,13 +85,16 @@ public:
   virtual Processor* clone() const override {
     // The copy shares this delay's memory_ until the next line gives it its own, so nothing may free it in between.
     auto new_delay = new Delay(*this);
-    new_delay->memory_ = new MemoryType(memory_->getSize());
+    new_delay->memory_ = memory_ ? new MemoryType(memory_->getSize()) : nullptr;
     new_delay->hardReset();
     return new_delay;
   }
 
   void hardReset() override;
   void setMaxSamples(int max_samples);
+
+  std::unique_ptr<EffectBuffers> makeBuffers() const override;
+  void swapBuffers(std::unique_ptr<EffectBuffers>& buffers) override;
 
   virtual void process(int num_samples) override;
   virtual void processWithInput(const poly_float* audio_in, int num_samples) override;
@@ -149,8 +155,15 @@ protected:
   Delay(const Delay&) = default;
   Delay& operator=(const Delay&) = delete;
 
-  // std::unique_ptr<MemoryType> memory_;
+  struct Buffers: public EffectBuffers {
+    std::unique_ptr<MemoryType> memory;
+  };
+
+  void resetFilters();
+  int getMaxPeriod() const;
+
   MemoryType* memory_ = nullptr;
+  int max_samples_ = 0;
   poly_float last_frequency_;
   poly_float feedback_;
   poly_float wet_;

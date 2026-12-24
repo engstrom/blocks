@@ -35,8 +35,13 @@ force_inline poly_float saturateLarge(poly_float value) {
 
 template<class MemoryType>
 void Delay<MemoryType>::hardReset() {
-  memory_->clearAll();
+  if (memory_)
+    memory_->clearAll();
+  resetFilters();
+}
 
+template<class MemoryType>
+void Delay<MemoryType>::resetFilters() {
   filter_gain_ = 0.0f;
   low_pass_.reset(constants::kFullMask);
   high_pass_.reset(constants::kFullMask);
@@ -44,9 +49,39 @@ void Delay<MemoryType>::hardReset() {
 
 template<class MemoryType>
 void Delay<MemoryType>::setMaxSamples(int max_samples) {
-  delete memory_;
-  memory_ = new MemoryType(max_samples);
+  max_samples_ = max_samples;
+  if (memory_ && memory_->getSize() != utils::nextPowerOfTwo(max_samples)) {
+    auto new_memory = new MemoryType(max_samples);
+    delete memory_;
+    memory_ = new_memory;
+  }
   period_ = utils::min(period_, max_samples - 1);
+}
+
+template<class MemoryType>
+std::unique_ptr<EffectBuffers> Delay<MemoryType>::makeBuffers() const {
+  auto buffers = std::make_unique<Buffers>();
+  buffers->memory = std::make_unique<MemoryType>(max_samples_);
+  return buffers;
+}
+
+template<class MemoryType>
+void Delay<MemoryType>::swapBuffers(std::unique_ptr<EffectBuffers>& buffers) {
+  if (!buffers)
+    buffers = std::make_unique<Buffers>();
+
+  auto& memory = static_cast<Buffers*>(buffers.get())->memory;
+  MemoryType* previous = memory_;
+  memory_ = memory.release();
+  memory.reset(previous);
+  resetFilters();
+}
+
+template<class MemoryType>
+int Delay<MemoryType>::getMaxPeriod() const {
+  if (memory_)
+    return memory_->getMaxPeriod();
+  return utils::nextPowerOfTwo(max_samples_) - MemoryType::kExtraInterpolationValues;
 }
 
 template<class MemoryType>
@@ -99,7 +134,7 @@ void Delay<MemoryType>::processWithInput(const poly_float* audio_in, int num_sam
     feedback_ = utils::maskLoad(feedback_, 1.0f, constants::kRightMask);
   }
 
-  period_ = utils::clamp(samples, 3.0f, memory_->getMaxPeriod());
+  period_ = utils::clamp(samples, 3.0f, getMaxPeriod());
   period_ = utils::interpolate(current_period, period_, 0.5f);
 
   poly_float filter_cutoff = input(kFilterCutoff)->at(0);
@@ -118,6 +153,12 @@ void Delay<MemoryType>::processWithInput(const poly_float* audio_in, int num_sam
   poly_float damping = utils::clamp(input(kDamping)->at(0), 0.0f, 1.0f);
   poly_float damping_note = utils::interpolate(kMinDampNote, kMaxDampNote, damping);
   poly_float damping_frequency = utils::midiNoteToFrequency(damping_note);
+
+  // Everything above still runs without buffers, so the smoothed values are where they'd be once buffers arrive.
+  if (memory_ == nullptr) {
+    utils::zeroBuffer(output()->buffer, num_samples);
+    return;
+  }
 
   switch (style) {
   case kMono:
