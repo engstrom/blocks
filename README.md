@@ -42,14 +42,14 @@ For more detailed instructions please refer to the [JUCE CMake API](https://gith
 
 ## Render tests
 
-`blocks_render` plays a fixed phrase through every preset in `Assets/` without opening a window, and `Tests/render/run.sh` compares the result with the references in `Tests/render/golden/`.
+`blocks_render` plays a fixed phrase through every preset in `Assets/` without opening a window, and `Tests/render/run.sh` compares the result with the references in `Tests/render/golden/`. References are per platform, because the same preset renders with slightly different samples on each one. `run.sh` picks the set that matches the build.
 
 ```
 cmake --build build --target blocks_render
 Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
 ```
 
-If a change is meant to alter the sound, listen to the new renders and then update the references with `--bless`.
+If a change is meant to alter the sound, listen to the new renders and then update the references with `--bless`. That only replaces the set for the platform you run it on, so repeat it on each one. For a platform you don't have, use the renders attached to the failed CI run.
 
 ## License
 

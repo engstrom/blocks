@@ -110,6 +110,23 @@ jobs:
           # A bare --parallel means unlimited make jobs, which exhausts the runner's memory.
           cmake --build build --parallel 3
 
+      - name: Render tests
+        shell: bash
+        env:
+          KEEP_RENDERS: "1"
+          TMPDIR: ${{ runner.temp }}/renders
+        run: |
+          mkdir -p "$TMPDIR"
+          Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
+
+      - name: Keep renders
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-test-output
+          path: ${{ runner.temp }}/renders
+          if-no-files-found: ignore
+
   # No compiler cache here: the Visual Studio generator ignores CMAKE_<LANG>_COMPILER_LAUNCHER.
   windows:
     runs-on: windows-2022
@@ -123,3 +140,20 @@ jobs:
         run: |
           cmake -B build
           cmake --build build --config Release --parallel
+
+      - name: Render tests
+        shell: bash
+        env:
+          KEEP_RENDERS: "1"
+          TMPDIR: ${{ runner.temp }}/renders
+        run: |
+          mkdir -p "$TMPDIR"
+          Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render.exe
+
+      - name: Keep renders
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-test-output
+          path: ${{ runner.temp }}/renders
+          if-no-files-found: ignore

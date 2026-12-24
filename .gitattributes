@@ -1,0 +1,4 @@
+# run.sh must keep LF endings, or bash on Windows cannot run it. Presets are compared as rendered, so they stay byte-identical too.
+*.sh text eol=lf
+*.blocks -text
+*.flac binary

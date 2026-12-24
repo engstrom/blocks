@@ -5,6 +5,7 @@
 //   blocks_render compare <a> <b> [max-difference-dB]
 //   blocks_render reverb-check
 //   blocks_render playhead-check <preset.blocks>
+//   blocks_render platform
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -24,6 +25,26 @@ constexpr double kSampleRate = 44100.0;
 constexpr int kBlockSize = 512;
 constexpr double kLengthSeconds = 3.0;
 constexpr float kDefaultToleranceDb = -60.0f;
+
+// Names this build's folder in Tests/render/golden/. It comes from the build rather than from uname, which describes
+// the shell: an Intel build running under Rosetta needs the Intel references.
+#if JUCE_MAC
+  #define BLOCKS_RENDER_OS "macos"
+#elif JUCE_WINDOWS
+  #define BLOCKS_RENDER_OS "windows"
+#elif JUCE_LINUX
+  #define BLOCKS_RENDER_OS "linux"
+#else
+  #error "blocks_render has no name for this operating system"
+#endif
+#if JUCE_ARM && JUCE_64BIT
+  #define BLOCKS_RENDER_CPU "arm64"
+#elif JUCE_INTEL && JUCE_64BIT
+  #define BLOCKS_RENDER_CPU "x86_64"
+#else
+  #error "blocks_render has no name for this processor"
+#endif
+constexpr const char* kPlatform = BLOCKS_RENDER_OS "-" BLOCKS_RENDER_CPU;
 
 struct NoteEvent {
   double seconds;
@@ -306,6 +327,11 @@ int main(int argc, char* argv[]) {
     return compare(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]), juce::File::getCurrentWorkingDirectory().getChildFile(args[2]),
                    args.size() == 4 ? args[3].getFloatValue() : kDefaultToleranceDb);
 
+  if (args.size() == 1 && args[0] == "platform") {
+    std::cout << kPlatform << "\n";
+    return 0;
+  }
+
   if (args.size() == 1 && args[0] == "reverb-check")
     return reverbCheck();
 
@@ -317,6 +343,6 @@ int main(int argc, char* argv[]) {
                           juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
 
   std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
-               "       blocks_render playhead-check <preset.blocks>\n";
+               "       blocks_render playhead-check <preset.blocks>\n       blocks_render platform\n";
   return 2;
 }

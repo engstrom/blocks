@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Renders every preset in Assets/ and compares it with the reference in Tests/render/golden/.
+# Renders every preset in Assets/ and compares it with the reference in Tests/render/golden/<platform>/.
 #
 #   Tests/render/run.sh <path-to-blocks_render>           compare against the references
-#   Tests/render/run.sh <path-to-blocks_render> --bless   replace the references
+#   Tests/render/run.sh <path-to-blocks_render> --bless   replace this platform's references
+#
+# Each platform has its own references because the engine's random values and rounding differ between them.
+# Without a machine for one, take its renders from the CI run's "<os>-test-output" artifact, uploaded when a job fails.
 #
 # Set KEEP_RENDERS=1 to keep the new renders for listening; otherwise they're deleted on exit.
 #
@@ -12,7 +15,13 @@ set -u
 renderer="${1:?usage: run.sh <path-to-blocks_render> [--bless]}"
 mode="${2:-}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-golden="$root/Tests/render/golden"
+# A Windows build ends its lines with \r\n.
+platform="$("$renderer" platform | tr -d '\r')"
+if [ -z "$platform" ]; then
+  echo "cannot run $renderer" >&2
+  exit 2
+fi
+golden="$root/Tests/render/golden/$platform"
 if [ -n "$mode" ] && [ "$mode" != "--bless" ]; then
   echo "unknown option: $mode (usage: run.sh <path-to-blocks_render> [--bless])" >&2
   exit 2
@@ -30,12 +39,12 @@ for preset in "$root"/Assets/*.blocks; do
     "$renderer" render "$preset" "$golden/$name.flac" || failed=1
     continue
   fi
+  "$renderer" render "$preset" "$out/$name.flac" > /dev/null || { echo "$name: FAIL, render exited with an error"; failed=1; continue; }
   if [ ! -f "$golden/$name.flac" ]; then
-    echo "$name: FAIL, no reference (run with --bless to create one)"
+    echo "$name: FAIL, no $platform reference (run with --bless to create one)"
     failed=1
     continue
   fi
-  "$renderer" render "$preset" "$out/$name.flac" > /dev/null || { echo "$name: FAIL, render exited with an error"; failed=1; continue; }
   "$renderer" compare "$out/$name.flac" "$golden/$name.flac" || failed=1
 done
 
