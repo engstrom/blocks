@@ -615,7 +615,7 @@ void PluginProcessor::editorRemovedBlock(Index index) {
 void PluginProcessor::removeBlock(const Index& index) {
   auto block = synth_->getModuleManager().getBlock(index);
 
-  for (auto connection : synth_->getModuleManager().getConnectionsOfSource(block)) {
+  for (auto connection : synth_->getModuleManager().getConnectionsOfTarget(block)) {
     disconnect(connection);
   }
 
