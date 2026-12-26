@@ -83,6 +83,7 @@ public:
   void reset(poly_mask mask) override;
 
   std::unique_ptr<EffectBuffers> makeBuffers() const override;
+  bool fits(const EffectBuffers& buffers) const override;
   void swapBuffers(std::unique_ptr<EffectBuffers>& buffers) override;
 
   force_inline poly_float readFeedback(const mono_float* const* lookups, poly_float offset) {
@@ -129,7 +130,10 @@ private:
     int max_allpass_size = 0;
   };
 
-  static void allocateNetwork(Buffers& buffers, int buffer_scale);
+  static int getFeedbackSize(int sample_rate) {
+    return getBufferScale(sample_rate) * (1 << (kBaseFeedbackBits + kMaxSizePower));
+  }
+  static void allocateNetwork(Buffers& buffers, int sample_rate);
   static std::unique_ptr<Buffers> allocateBuffers(int sample_rate);
   void exchangeNetwork(Buffers& buffers);
   void exchangeBuffers(Buffers& buffers);

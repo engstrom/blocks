@@ -377,9 +377,10 @@ void BlocksVoiceHandler::createDelays() {
   }
 }
 
-std::vector<BufferedEffect*> BlocksVoiceHandler::getBufferedEffects(SynthModule* module) const {
+// Only the voices' copies process audio, so the module they're copied from never needs buffers.
+std::vector<BufferedEffect*> BlocksVoiceHandler::getVoiceEffects(SynthModule* module) {
   std::vector<BufferedEffect*> effects;
-  for (auto copy : getCopies(module))
+  for (auto copy : getVoiceCopies(module))
     copy->collectBufferedEffects(effects);
   return effects;
 }
@@ -390,12 +391,16 @@ void BlocksVoiceHandler::removeBlock(Index index, std::shared_ptr<model::Block> 
   const juce::ScopedLock lock(audio_lock);
 
   auto processor = processor_matrix_[index.column][index.row];
-  for (auto effect : getBufferedEffects(processor))
+  for (auto effect : getVoiceEffects(processor))
     effect->swapBuffers(buffers.emplace_back());
   processor->enable(false);
 
   if (processor->control_map_.count("on"))
     processor->control_map_["on"]->set(0.0f);
+
+  // unplugAll() only reaches active processors.
+  processor->unplug(processor->input()->source);
+  std::erase(active_processors_, processor);
 
   processor_pool_[block->id.type].push_back(processor);
   processor_matrix_[index.column][index.row] = nullptr;
@@ -403,43 +408,54 @@ void BlocksVoiceHandler::removeBlock(Index index, std::shared_ptr<model::Block> 
 }
 
 void BlocksVoiceHandler::addBlock(std::shared_ptr<model::Block> block, const juce::CriticalSection& audio_lock) {
-  auto module = processor_pool_[block->id.type][0];
-  std::vector<BufferedEffect*> prototype_effects;
-  module->collectBufferedEffects(prototype_effects);
+  auto& pool = processor_pool_[block->id.type];
+  SynthModule* processor = nullptr;
+  std::vector<BufferedEffect*> voice_effects;
+  {
+    const juce::ScopedLock lock(audio_lock);
+    processor = pool[0];
+    // Before anything can throw, because undoing the add resets the block, which sets its controls.
+    for (auto& [name, parameter] : block->parameter_map_)
+      parameter->value_processor = processor->control_map_[name];
+    voice_effects = getVoiceEffects(processor);
+    pool.erase(pool.begin());
+  }
 
-  // Allocating takes too long to do under the lock. A voice can make its copy of the module in the meantime, so count
-  // again before swapping the buffers in.
-  std::vector<std::unique_ptr<EffectBuffers>> buffers;
-  while (true) {
-    size_t num_needed = 0;
-    {
+  // Sized by the original module, because a change of oversampling doesn't reach the voices' copies.
+  std::vector<BufferedEffect*> originals;
+  std::vector<std::unique_ptr<EffectBuffers>> buffers(voice_effects.size());
+  auto original = [&](size_t i) { return originals[i % originals.size()]; };
+
+  try {
+    processor->collectBufferedEffects(originals);
+
+    // Allocating takes too long to do under the lock, so check under it that the sample rate didn't change meanwhile.
+    while (true) {
+      for (size_t i = 0; i < buffers.size(); ++i)
+        if (!buffers[i] || !original(i)->fits(*buffers[i])) buffers[i] = original(i)->makeBuffers();
+
       const juce::ScopedLock lock(audio_lock);
-      auto effects = getBufferedEffects(module);
-      num_needed = effects.size();
-      if (buffers.size() == num_needed) {
-        for (size_t i = 0; i < num_needed; ++i)
-          effects[i]->swapBuffers(buffers[i]);
-        createProcessorForBlock(block);
-        return;
-      }
-    }
+      bool all_fit = true;
+      for (size_t i = 0; i < buffers.size(); ++i)
+        all_fit = all_fit && original(i)->fits(*buffers[i]);
+      if (!all_fit) continue;
 
-    // Sized by the prototype, because a change of oversampling doesn't reach the voices' copies.
-    while (buffers.size() < num_needed)
-      buffers.push_back(prototype_effects[buffers.size() % prototype_effects.size()]->makeBuffers());
+      for (size_t i = 0; i < buffers.size(); ++i)
+        voice_effects[i]->swapBuffers(buffers[i]);
+      activateProcessor(processor, block);
+      return;
+    }
+  } catch (...) {
+    const juce::ScopedLock lock(audio_lock);
+    pool.insert(pool.begin(), processor);
+    throw;
   }
 }
 
-SynthModule* BlocksVoiceHandler::createProcessorForBlock(std::shared_ptr<model::Block> module) {
-  SynthModule* processor = processor_pool_[module->id.type][0];
-  processor_pool_[module->id.type].erase(processor_pool_[module->id.type].begin());
+void BlocksVoiceHandler::activateProcessor(SynthModule* processor, std::shared_ptr<model::Block> module) {
   processor->enable(true);
   if (processor->control_map_.count("on")) {
     processor->control_map_["on"]->set(1.0f);
-  }
-
-  for (auto& pair : module->parameter_map_) {
-    module->parameter_map_[pair.first]->value_processor = processor->control_map_[pair.first];
   }
 
   auto index = module->index;
@@ -447,7 +463,6 @@ SynthModule* BlocksVoiceHandler::createProcessorForBlock(std::shared_ptr<model::
   active_processor_map_[module->name] = processor;
   active_processors_.push_back(processor);
   processor->setModule(module);
-  return processor;
 }
 
 void BlocksVoiceHandler::createOscillators() {

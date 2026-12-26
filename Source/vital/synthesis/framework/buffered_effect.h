@@ -39,6 +39,9 @@ public:
   // Allocates zeroed buffers without touching the effect's own, so it can run while audio does.
   virtual std::unique_ptr<EffectBuffers> makeBuffers() const = 0;
 
+  // Whether the buffers are the size this effect needs now. The sample rate can change between making and installing.
+  virtual bool fits(const EffectBuffers& buffers) const = 0;
+
   // Installs the given buffers, or none if null, and gives back the previous ones. The audio thread must not be
   // processing. The caller frees what it gets back, which can wait until audio is running again.
   virtual void swapBuffers(std::unique_ptr<EffectBuffers>& buffers) = 0;

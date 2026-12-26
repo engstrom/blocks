@@ -70,9 +70,9 @@ Reverb::~Reverb() {
   exchangeBuffers(owned);
 }
 
-void Reverb::allocateNetwork(Buffers& buffers, int buffer_scale) {
-  buffers.max_feedback_size = buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower));
-  buffers.max_allpass_size = buffer_scale * (1 << kBaseAllpassBits);
+void Reverb::allocateNetwork(Buffers& buffers, int sample_rate) {
+  buffers.max_feedback_size = getFeedbackSize(sample_rate);
+  buffers.max_allpass_size = getBufferScale(sample_rate) * (1 << kBaseAllpassBits);
   for (auto& feedback : buffers.feedback)
     feedback.reset(new mono_float[buffers.max_feedback_size + kExtraLookupSample]());
   for (auto& allpass : buffers.allpass)
@@ -82,7 +82,7 @@ void Reverb::allocateNetwork(Buffers& buffers, int buffer_scale) {
 std::unique_ptr<Reverb::Buffers> Reverb::allocateBuffers(int sample_rate) {
   auto buffers = std::make_unique<Buffers>();
   buffers->memory = std::make_unique<StereoMemory>(kMaxSampleRate);
-  allocateNetwork(*buffers, getBufferScale(sample_rate));
+  allocateNetwork(*buffers, sample_rate);
   return buffers;
 }
 
@@ -118,6 +118,10 @@ std::unique_ptr<EffectBuffers> Reverb::makeBuffers() const {
   return allocateBuffers(getSampleRate());
 }
 
+bool Reverb::fits(const EffectBuffers& buffers) const {
+  return static_cast<const Buffers&>(buffers).max_feedback_size == getFeedbackSize(getSampleRate());
+}
+
 void Reverb::swapBuffers(std::unique_ptr<EffectBuffers>& buffers) {
   if (!buffers)
     buffers = std::make_unique<Buffers>();
@@ -126,16 +130,12 @@ void Reverb::swapBuffers(std::unique_ptr<EffectBuffers>& buffers) {
 }
 
 void Reverb::setupBuffersForSampleRate(int sample_rate) {
-  if (memory_ == nullptr)
-    return;
-
-  int buffer_scale = getBufferScale(sample_rate);
-  if (max_feedback_size_ == buffer_scale * (1 << (kBaseFeedbackBits + kMaxSizePower)))
+  if (memory_ == nullptr || max_feedback_size_ == getFeedbackSize(sample_rate))
     return;
 
   // Allocate everything before touching the current buffers, so a failed allocation leaves them usable.
   Buffers buffers;
-  allocateNetwork(buffers, buffer_scale);
+  allocateNetwork(buffers, sample_rate);
   exchangeNetwork(buffers);
 }
 
@@ -517,7 +517,7 @@ Processor* Reverb::clone() const {
   std::unique_ptr<Reverb> new_reverb(new Reverb(*this));
   new_reverb->forgetCopiedBuffers();
   if (memory_)
-    new_reverb->exchangeBuffers(*allocateBuffers(kDefaultSampleRate));
+    new_reverb->exchangeBuffers(*allocateBuffers(getSampleRate()));
   new_reverb->resetState();
 
   return new_reverb.release();

@@ -297,6 +297,8 @@ void VoiceHandler::process(int num_samples) {
 
   int polyphony = static_cast<int>(std::roundf(input(kPolyphony)->at(0)[0]));
   // setPolyphony(utils::iclamp(polyphony, 1, kMaxActivePolyphony));
+  // A voice made after a block is added doesn't get the block's EffectBuffers, so raising this while running would need
+  // to hand them out.
   setPolyphony(8);
 
   int priority = utils::roundToInt(input(kVoicePriority)->at(0))[0];
@@ -885,11 +887,11 @@ void VoiceHandler::setInactiveNonaccumulatedOutput(Output* output) {
   nonaccumulated_outputs_.remove(pair);
 }
 
-std::vector<SynthModule*> VoiceHandler::getCopies(SynthModule* module) const {
-  std::vector<SynthModule*> copies = { module };
+std::vector<SynthModule*> VoiceHandler::getVoiceCopies(SynthModule* module) {
+  std::vector<SynthModule*> copies;
   for (auto& aggregate_voice : all_aggregate_voices_) {
     auto router = static_cast<ProcessorRouter*>(aggregate_voice->processor.get());
-    if (auto copy = router->findLocalProcessor(module))
+    if (auto copy = router->getOrMakeLocalProcessor(module))
       copies.push_back(static_cast<SynthModule*>(copy));
   }
   return copies;

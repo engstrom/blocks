@@ -118,8 +118,8 @@ private:
   void createDelays();
   void setupPolyModulationReadouts();
 
-  std::vector<BufferedEffect*> getBufferedEffects(SynthModule* module) const;
-  SynthModule* createProcessorForBlock(std::shared_ptr<model::Block> module);
+  std::vector<BufferedEffect*> getVoiceEffects(SynthModule* module);
+  void activateProcessor(SynthModule* processor, std::shared_ptr<model::Block> module);
   EnvelopeModule* createEnvelope(bool audio_rate = false);
   std::vector<std::shared_ptr<EnvelopeModule>> amplitude_envs;
 

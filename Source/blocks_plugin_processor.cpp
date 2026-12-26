@@ -176,7 +176,11 @@ const String PluginProcessor::getProgramName(int index) {
 }
 
 void PluginProcessor::prepareToPlay(double sample_rate, int buffer_size) {
-  engine_->setSampleRate(sample_rate);
+  {
+    // The editor can be adding a block, which sizes its buffers by the sample rate.
+    const juce::ScopedLock lock(getCriticalSection());
+    engine_->setSampleRate(sample_rate);
+  }
   engine_->updateAllModulationSwitches();
   midi_manager_->setSampleRate(sample_rate);
   engine_prepared_ = true;

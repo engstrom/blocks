@@ -68,6 +68,11 @@ std::unique_ptr<EffectBuffers> Delay<MemoryType>::makeBuffers() const {
 }
 
 template<class MemoryType>
+bool Delay<MemoryType>::fits(const EffectBuffers& buffers) const {
+  return static_cast<const Buffers&>(buffers).memory->getSize() == utils::nextPowerOfTwo(max_samples_);
+}
+
+template<class MemoryType>
 void Delay<MemoryType>::swapBuffers(std::unique_ptr<EffectBuffers>& buffers) {
   if (!buffers)
     buffers = std::make_unique<Buffers>();

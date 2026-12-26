@@ -94,6 +94,7 @@ public:
   void setMaxSamples(int max_samples);
 
   std::unique_ptr<EffectBuffers> makeBuffers() const override;
+  bool fits(const EffectBuffers& buffers) const override;
   void swapBuffers(std::unique_ptr<EffectBuffers>& buffers) override;
 
   virtual void process(int num_samples) override;
