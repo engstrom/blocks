@@ -884,7 +884,12 @@ vital::BlocksVoiceHandler* SynthBase::getVoiceHandler() {
 std::shared_ptr<model::Block> SynthBase::addBlock(std::string type, Index index, int number) {
   auto block = module_manager_.addBlock(type, index, number);
   if (!block) return nullptr;
-  getVoiceHandler()->addBlock(block);
+  try {
+    getVoiceHandler()->addBlock(block, getCriticalSection());
+  } catch (...) {
+    module_manager_.removeBlock(block);
+    throw;
+  }
 
   // bool is_osc = type == "osc";
   // if (is_osc) {

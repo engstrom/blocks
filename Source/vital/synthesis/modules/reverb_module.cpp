@@ -24,7 +24,7 @@ int counterino = 0;
 
 ReverbModule::ReverbModule(): SynthModule(2, 1), reverb_(nullptr) {
   // DBG("ReverbModule::ReverbModule()");
-  reverb_ = new Reverb();
+  reverb_ = new Reverb(InitialBuffers::kNone);
   addProcessor(reverb_);
 }
 
@@ -65,19 +65,22 @@ void ReverbModule::init() {
 }
 
 void ReverbModule::hardReset() {
-  reverb_->hardReset();
+  localReverb()->hardReset();
 }
 
 void ReverbModule::enable(bool enable) {
   SynthModule::enable(enable);
 //  process(1);
   if (!enable)
-    reverb_->hardReset();
+    localReverb()->hardReset();
 }
 
-void ReverbModule::setSampleRate(int sample_rate) {
-  SynthModule::setSampleRate(sample_rate);
-  reverb_->setSampleRate(sample_rate);
+void ReverbModule::collectBufferedEffects(std::vector<BufferedEffect*>& effects) {
+  effects.push_back(localReverb());
+}
+
+Reverb* ReverbModule::localReverb() {
+  return static_cast<Reverb*>(getLocalProcessor(reverb_));
 }
 
 

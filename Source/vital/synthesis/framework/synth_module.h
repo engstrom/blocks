@@ -17,6 +17,7 @@
 #pragma once
 
 #include "vital/common/synth_types.h"
+#include "vital/synthesis/framework/buffered_effect.h"
 #include "vital/synthesis/framework/processor_router.h"
 #include "module_new.h"
 
@@ -115,6 +116,9 @@ public:
   virtual void correctToTime(double seconds) { }
   void enableOwnedProcessors(bool enable);
   virtual void enable(bool enable) override;
+
+  // Adds this copy's effects that need buffers before they make sound. Modules create them without any.
+  virtual void collectBufferedEffects(std::vector<BufferedEffect*>& effects) { }
   void addMonoProcessor(Processor* processor, bool own = true);
   void addIdleMonoProcessor(Processor* processor);
 

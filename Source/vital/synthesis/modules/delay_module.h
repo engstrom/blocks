@@ -36,13 +36,14 @@ public:
   virtual ~DelayModule();
 
   virtual void init() override;
-  virtual void hardReset() override { delay_->hardReset(); }
+  virtual void hardReset() override { localDelay()->hardReset(); }
   virtual void enable(bool enable) override {
     SynthModule::enable(enable);
     process(1);
     if (!enable)
-      delay_->hardReset();
+      localDelay()->hardReset();
   }
+  void collectBufferedEffects(std::vector<BufferedEffect*>& effects) override { effects.push_back(localDelay()); }
   virtual void setSampleRate(int sample_rate) override;
   virtual void setOversampleAmount(int oversample) override;
   virtual void processWithInput(const poly_float* audio_in, int num_samples) override;
@@ -57,6 +58,9 @@ public:
   }
 
 protected:
+  // In a voice's copy of this module, delay_ still points at the original's delay.
+  MultiDelay* localDelay() { return static_cast<MultiDelay*>(getLocalProcessor(delay_)); }
+
   const Output* beats_per_second_;
   MultiDelay* delay_;
 

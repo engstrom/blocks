@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "vital/synthesis/framework/buffered_effect.h"
 #include "vital/synthesis/framework/processor.h"
 #include "vital/synthesis/filters/one_pole_filter.h"
 
@@ -23,7 +24,7 @@ namespace vital {
 
 class StereoMemory;
 
-class Reverb: public Processor {
+class Reverb: public Processor, public BufferedEffect {
 public:
   static constexpr mono_float kT60Amplitude = 0.001f;
   static constexpr mono_float kAllpassFeedback = 0.6f;
@@ -62,13 +63,13 @@ public:
     kNumInputs
   };
 
-  Reverb();
+  explicit Reverb(InitialBuffers initial_buffers = InitialBuffers::kAllocated);
   virtual ~Reverb();
 
   void process(int num_samples) override;
   void processWithInput(const poly_float* audio_in, int num_samples) override;
-  force_inline float getSampleRateRatio(int sample_rate) { return sample_rate / (1.0f * kBaseSampleRate); }
-  force_inline int getBufferScale(int sample_rate) {
+  static force_inline float getSampleRateRatio(int sample_rate) { return sample_rate / (1.0f * kBaseSampleRate); }
+  static force_inline int getBufferScale(int sample_rate) {
     int scale = 1;
     float ratio = getSampleRateRatio(sample_rate);
     for (; scale < ratio; scale *= 2)
@@ -80,6 +81,10 @@ public:
   void setupBuffersForSampleRate(int sample_rate);
   void hardReset() override;
   void reset(poly_mask mask) override;
+
+  std::unique_ptr<EffectBuffers> makeBuffers() const override;
+  bool fits(const EffectBuffers& buffers) const override;
+  void swapBuffers(std::unique_ptr<EffectBuffers>& buffers) override;
 
   force_inline poly_float readFeedback(const mono_float* const* lookups, poly_float offset) {
     poly_float write_offset = poly_float(write_index_) - offset;
@@ -110,16 +115,30 @@ public:
   poly_float decays_[kNetworkContainers];
   poly_float* allpass_lookups_[kNetworkContainers] = {};
   mono_float* feedback_memories_[kNetworkSize] = {};
-  mono_float* feedback_lookups_[kNetworkSize];
+  mono_float* feedback_lookups_[kNetworkSize] = {};
   int max_feedback_size_;
 private:
   // Only clone() may copy: a plain copy would share the buffers above and free them twice.
   Reverb(const Reverb&) = default;
   Reverb& operator=(const Reverb&) = delete;
-  void freeBuffers();
+
+  struct Buffers: public EffectBuffers {
+    std::unique_ptr<StereoMemory> memory;
+    std::unique_ptr<mono_float[]> feedback[kNetworkSize];
+    std::unique_ptr<poly_float[]> allpass[kNetworkContainers];
+    int max_feedback_size = 0;
+    int max_allpass_size = 0;
+  };
+
+  static int getFeedbackSize(int sample_rate) {
+    return getBufferScale(sample_rate) * (1 << (kBaseFeedbackBits + kMaxSizePower));
+  }
+  static void allocateNetwork(Buffers& buffers, int sample_rate);
+  static std::unique_ptr<Buffers> allocateBuffers(int sample_rate);
+  void exchangeNetwork(Buffers& buffers);
+  void exchangeBuffers(Buffers& buffers);
   void forgetCopiedBuffers();
   void resetState();
-
 
   OnePoleFilter<> low_shelf_filters_[kNetworkContainers];
   OnePoleFilter<> high_shelf_filters_[kNetworkContainers];

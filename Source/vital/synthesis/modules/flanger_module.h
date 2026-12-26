@@ -55,6 +55,7 @@ public:
       delay_->hardReset();
   }
 
+  void collectBufferedEffects(std::vector<BufferedEffect*>& effects) override { effects.push_back(delay_); }
   void process(int num_samples) override;
   void correctToTime(double seconds) override;
 

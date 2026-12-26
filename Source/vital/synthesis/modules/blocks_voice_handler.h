@@ -81,8 +81,9 @@ public:
   }
 
   void allSoundsOff() override;
-  void addBlock(std::shared_ptr<model::Block> block);
-  void removeBlock(Index index, std::shared_ptr<model::Block> block);
+  // Both take the lock the audio thread holds while processing, and hold it only to swap the block in or out.
+  void addBlock(std::shared_ptr<model::Block> block, const juce::CriticalSection& audio_lock);
+  void removeBlock(Index index, std::shared_ptr<model::Block> block, const juce::CriticalSection& audio_lock);
   void connectAll();
   void unplugAll();
   void addModulator(std::shared_ptr<model::Module> module);
@@ -117,7 +118,8 @@ private:
   void createDelays();
   void setupPolyModulationReadouts();
 
-  SynthModule* createProcessorForBlock(std::shared_ptr<model::Block> module);
+  std::vector<BufferedEffect*> getVoiceEffects(SynthModule* module);
+  void activateProcessor(SynthModule* processor, std::shared_ptr<model::Block> module);
   EnvelopeModule* createEnvelope(bool audio_rate = false);
   std::vector<std::shared_ptr<EnvelopeModule>> amplitude_envs;
 
