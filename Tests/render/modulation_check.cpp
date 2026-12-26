@@ -66,8 +66,8 @@ float peak(const std::vector<float>& samples) {
 
 }
 
-// "plain" never connects the modulation, "modulated" connects it and keeps the oscillator, and "deleted" connects it and
-// deletes the oscillator. "plain" and "deleted" otherwise make the same edits.
+// Every variant makes the same edits apart from the modulation. "plain" never connects it, "deleted" connects it to the
+// oscillator that is about to be deleted, and "modulated" connects it to the one that is played.
 int modulationRender(int index, const juce::String& variant, const juce::File& out_file) {
   if (index < 0 || index >= (int)std::size(kCases)) return 2;
   const auto& test = kCases[index];
@@ -82,21 +82,25 @@ int modulationRender(int index, const juce::String& variant, const juce::File& o
   if (modulator->id.type == "envelope") modulator->parameter_map_["attack"]->set(1.0f);
   session.play(2);
 
-  if (variant != "plain") {
+  if (variant == "deleted") {
     plugin.editorConnectedModulation(0, osc->name, test.parameter);
     if (plugin.getModulations().size() != 1) return 2;
+  }
+  session.play(2);
+  if (variant == "deleted" && test.disconnect_first) plugin.editorDisconnectedModulation(0);
+
+  // Processors are reused in the order they were freed, so the first one comes back after all the others.
+  for (int i = 0; i < model::MAX_MODULES_PER_TYPE; i++) {
+    plugin.editorRemovedBlock(position);
+    if (i > 0 || test.audio_after_delete) session.play(2);
+    osc = plugin.editorAddedBlock2("osc", position);
+    if (!osc) return 2;
     session.play(2);
-    if (test.disconnect_first && variant == "deleted") plugin.editorDisconnectedModulation(0);
   }
 
-  if (variant != "modulated") {
-    // Processors are reused in the order they were freed, so the first one comes back after all the others.
-    for (int i = 0; i < model::MAX_MODULES_PER_TYPE; i++) {
-      plugin.editorRemovedBlock(position);
-      if (i > 0 || test.audio_after_delete) session.play(2);
-      if (!plugin.editorAddedBlock2("osc", position)) return 2;
-      session.play(2);
-    }
+  if (variant == "modulated") {
+    plugin.editorConnectedModulation(0, osc->name, test.parameter);
+    if (plugin.getModulations().size() != 1) return 2;
   }
   session.play(kSettleBlocks);
 
@@ -143,7 +147,9 @@ int modulationCheck() {
         fail(std::string(variant) + " render crashed or exited with an error");
       else if (child.getExitCode() == kModulationLeft)
         fail("the deleted block's modulation still has its slot");
-      else if (out.loadFileAsData(data)) {
+      else if (!out.loadFileAsData(data) || data.isEmpty())
+        fail(std::string(variant) + " render can't be read");
+      else {
         const auto* first = static_cast<const float*>(data.getData());
         samples.assign(first, first + data.getSize() / sizeof(float));
       }
