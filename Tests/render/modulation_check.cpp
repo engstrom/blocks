@@ -25,15 +25,17 @@ struct Case {
   const char* parameter;
   bool audio_after_delete;
   bool disconnect_first;
+  bool connect_on_other_thread;
 };
 
 // Hosts can stop calling the plugin while its editor is open, so edits can also pile up between two audio blocks.
 const Case kCases[] = {
-  { "envelope on level", "envelope", "level", true, false },
-  { "envelope on level, replaced between audio blocks", "envelope", "level", false, false },
-  { "lfo on transpose", "lfo", "transpose", true, false },
-  { "lfo on transpose, replaced between audio blocks", "lfo", "transpose", false, false },
-  { "lfo disconnected and block deleted between audio blocks", "lfo", "transpose", false, true },
+  { "envelope on level", "envelope", "level", true, false, false },
+  { "envelope on level, replaced between audio blocks", "envelope", "level", false, false, false },
+  { "lfo on transpose", "lfo", "transpose", true, false, false },
+  { "lfo on transpose, replaced between audio blocks", "lfo", "transpose", false, false, false },
+  { "lfo disconnected and block deleted between audio blocks", "lfo", "transpose", false, true, false },
+  { "lfo connected by another thread and block deleted between audio blocks", "lfo", "transpose", false, false, true },
 };
 
 struct Session {
@@ -82,11 +84,24 @@ int modulationRender(int index, const juce::String& variant, const juce::File& o
   if (modulator->id.type == "envelope") modulator->parameter_map_["attack"]->set(1.0f);
   session.play(2);
 
+  // Hosts can load a preset on a thread of their own. This one lives until the end, because the queue of modulation changes
+  // only returns them out of order while both threads exist.
+  juce::ThreadPool other_thread(1);
   if (variant == "deleted") {
-    plugin.editorConnectedModulation(0, osc->name, test.parameter);
+    auto connect = [&] { plugin.editorConnectedModulation(0, osc->name, test.parameter); };
+    if (test.connect_on_other_thread) {
+      juce::WaitableEvent done;
+      other_thread.addJob([&] {
+        connect();
+        done.signal();
+      });
+      done.wait();
+    } else {
+      connect();
+    }
     if (plugin.getModulations().size() != 1) return 2;
   }
-  session.play(2);
+  if (!test.connect_on_other_thread) session.play(2);
   if (variant == "deleted" && test.disconnect_first) plugin.editorDisconnectedModulation(0);
 
   // Processors are reused in the order they were freed, so the first one comes back after all the others.
