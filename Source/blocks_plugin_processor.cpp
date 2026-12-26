@@ -109,6 +109,20 @@ void PluginProcessor::pauseProcessing(bool pause) {
   suspendProcessing(pause);
 }
 
+namespace {
+// Goes back to how it was at the end of the scope, so a pause inside another doesn't end it and an exception doesn't
+// leave the plugin silent.
+struct ScopedPause {
+  explicit ScopedPause(PluginProcessor& processor): processor(processor), was_paused(processor.isSuspended()) {
+    processor.pauseProcessing(true);
+  }
+  ~ScopedPause() { processor.pauseProcessing(was_paused); }
+
+  PluginProcessor& processor;
+  const bool was_paused;
+};
+}
+
 const String PluginProcessor::getName() const {
   return JucePlugin_Name;
 }
@@ -448,7 +462,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
 }
 
 void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
-  pauseProcessing(true);
+  const ScopedPause pause(*this);
   engine_->allSoundsOff();
   clear();
 
@@ -511,7 +525,6 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
       editor_preset_.reset();
     }
   }
-  pauseProcessing(false);
 }
 
 // Hosts can restore state off the message thread, so the editor is only touched from here.
@@ -526,7 +539,7 @@ void PluginProcessor::handleAsyncUpdate() {
 }
 
 void PluginProcessor::clear() {
-  pauseProcessing(true);
+  const ScopedPause pause(*this);
   // initEngine();
   clearModulations();
 
@@ -548,7 +561,6 @@ void PluginProcessor::clear() {
 
   getModuleManager().clear();
   getVoiceHandler()->clear();
-  pauseProcessing(false);
 }
 
 void PluginProcessor::editorRemovedTab(int column) {
