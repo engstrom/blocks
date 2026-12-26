@@ -65,24 +65,22 @@ void ReverbModule::init() {
 }
 
 void ReverbModule::hardReset() {
-  reverb_->hardReset();
+  localReverb()->hardReset();
 }
 
 void ReverbModule::enable(bool enable) {
   SynthModule::enable(enable);
 //  process(1);
   if (!enable)
-    reverb_->hardReset();
+    localReverb()->hardReset();
 }
 
 void ReverbModule::collectBufferedEffects(std::vector<BufferedEffect*>& effects) {
-  // In a voice's copy of this module, reverb_ still points at the original's reverb.
-  effects.push_back(static_cast<Reverb*>(getLocalProcessor(reverb_)));
+  effects.push_back(localReverb());
 }
 
-void ReverbModule::setSampleRate(int sample_rate) {
-  SynthModule::setSampleRate(sample_rate);
-  reverb_->setSampleRate(sample_rate);
+Reverb* ReverbModule::localReverb() {
+  return static_cast<Reverb*>(getLocalProcessor(reverb_));
 }
 
 

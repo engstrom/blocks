@@ -38,7 +38,6 @@ public:
   void enable(bool enable) override;
   void collectBufferedEffects(std::vector<BufferedEffect*>& effects) override;
 
-  void setSampleRate(int sample_rate) override;
   void processWithInput(const poly_float* audio_in, int num_samples) override;
   Processor* clone() const override;
 
@@ -50,6 +49,8 @@ public:
 public:
   Reverb* reverb_;
 protected:
+  // In a voice's copy of this module, reverb_ still points at the original's reverb.
+  Reverb* localReverb();
 
   JUCE_LEAK_DETECTOR(ReverbModule)
 };

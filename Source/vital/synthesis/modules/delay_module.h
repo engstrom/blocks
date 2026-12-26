@@ -36,12 +36,12 @@ public:
   virtual ~DelayModule();
 
   virtual void init() override;
-  virtual void hardReset() override { delay_->hardReset(); }
+  virtual void hardReset() override { localDelay()->hardReset(); }
   virtual void enable(bool enable) override {
     SynthModule::enable(enable);
     process(1);
     if (!enable)
-      delay_->hardReset();
+      localDelay()->hardReset();
   }
   void collectBufferedEffects(std::vector<BufferedEffect*>& effects) override { effects.push_back(localDelay()); }
   virtual void setSampleRate(int sample_rate) override;
