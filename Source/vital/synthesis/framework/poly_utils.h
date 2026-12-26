@@ -504,7 +504,8 @@ force_inline poly_int toInt(poly_float floats) {
 #elif VITAL_SSE2
   return _mm_cvtps_epi32(floats.value);
 #elif VITAL_NEON
-  return vreinterpretq_u32_s32(vcvtq_s32_f32(floats.value));
+  // Rounds to nearest like cvtps above. vcvtq would truncate.
+  return vreinterpretq_u32_s32(vcvtnq_s32_f32(floats.value));
 #endif
 }
 

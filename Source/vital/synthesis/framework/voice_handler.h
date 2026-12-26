@@ -414,6 +414,9 @@ public:
 protected:
   virtual bool shouldAccumulate(Output* output);
 
+  // Each voice's copy of the module. The audio thread must not be processing.
+  std::vector<SynthModule*> getVoiceCopies(SynthModule* module);
+
 private:
   Voice* grabVoice();
   Voice* grabFreeVoice();

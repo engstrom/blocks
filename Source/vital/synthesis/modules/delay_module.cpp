@@ -23,7 +23,7 @@ namespace vital {
 
 DelayModule::DelayModule(const Output* beats_per_second): SynthModule(2, 1), beats_per_second_(beats_per_second) {
   int size = kMaxDelayTime * getSampleRate();
-  delay_ = new MultiDelay(size);
+  delay_ = new MultiDelay(size, InitialBuffers::kNone);
   addProcessor(delay_);
 }
 
@@ -62,13 +62,12 @@ void DelayModule::init() {
 
 void DelayModule::setSampleRate(int sample_rate) {
   SynthModule::setSampleRate(sample_rate);
-  delay_->setSampleRate(sample_rate);
-  delay_->setMaxSamples(kMaxDelayTime * getSampleRate());
+  localDelay()->setMaxSamples(kMaxDelayTime * getSampleRate());
 }
 
 void DelayModule::setOversampleAmount(int oversample) {
   SynthModule::setOversampleAmount(oversample);
-  delay_->setMaxSamples(kMaxDelayTime * getSampleRate());
+  localDelay()->setMaxSamples(kMaxDelayTime * getSampleRate());
 }
 
 int i = 0;

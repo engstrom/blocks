@@ -31,7 +31,7 @@ FlangerModule::~FlangerModule() { }
 void FlangerModule::init() {
   static const cr::Value kDelayStyle(StereoDelay::kClampedUnfiltered);
 
-  delay_ = new MultiDelay(kMaxSamples);
+  delay_ = new MultiDelay(kMaxSamples, InitialBuffers::kNone);
   addIdleProcessor(delay_);
   delay_->useOutput(output(kAudioOutput));
 

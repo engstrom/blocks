@@ -101,12 +101,26 @@ void PluginProcessor::setValueNotifyHost(const std::string& name, vital::mono_fl
   // }
 }
 
-// const juce::CriticalSection& PluginProcessor::getCriticalSection() {
-//   return getCallbackLock();
-// }
+const juce::CriticalSection& PluginProcessor::getCriticalSection() {
+  return getCallbackLock();
+}
 
 void PluginProcessor::pauseProcessing(bool pause) {
   suspendProcessing(pause);
+}
+
+namespace {
+// Goes back to how it was at the end of the scope, so a pause inside another doesn't end it and an exception doesn't
+// leave the plugin silent.
+struct ScopedPause {
+  explicit ScopedPause(PluginProcessor& processor): processor(processor), was_paused(processor.isSuspended()) {
+    processor.pauseProcessing(true);
+  }
+  ~ScopedPause() { processor.pauseProcessing(was_paused); }
+
+  PluginProcessor& processor;
+  const bool was_paused;
+};
 }
 
 const String PluginProcessor::getName() const {
@@ -162,7 +176,11 @@ const String PluginProcessor::getProgramName(int index) {
 }
 
 void PluginProcessor::prepareToPlay(double sample_rate, int buffer_size) {
-  engine_->setSampleRate(sample_rate);
+  {
+    // The editor can be adding a block, which sizes its buffers by the sample rate.
+    const juce::ScopedLock lock(getCriticalSection());
+    engine_->setSampleRate(sample_rate);
+  }
   engine_->updateAllModulationSwitches();
   midi_manager_->setSampleRate(sample_rate);
   engine_prepared_ = true;
@@ -448,7 +466,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
 }
 
 void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
-  pauseProcessing(true);
+  const ScopedPause pause(*this);
   engine_->allSoundsOff();
   clear();
 
@@ -511,7 +529,6 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
       editor_preset_.reset();
     }
   }
-  pauseProcessing(false);
 }
 
 // Hosts can restore state off the message thread, so the editor is only touched from here.
@@ -526,7 +543,7 @@ void PluginProcessor::handleAsyncUpdate() {
 }
 
 void PluginProcessor::clear() {
-  pauseProcessing(true);
+  const ScopedPause pause(*this);
   // initEngine();
   clearModulations();
 
@@ -548,7 +565,6 @@ void PluginProcessor::clear() {
 
   getModuleManager().clear();
   getVoiceHandler()->clear();
-  pauseProcessing(false);
 }
 
 void PluginProcessor::editorRemovedTab(int column) {
@@ -603,7 +619,7 @@ void PluginProcessor::removeBlock(const Index& index) {
     disconnect(connection);
   }
 
-  getVoiceHandler()->removeBlock(index, block);
+  getVoiceHandler()->removeBlock(index, block, getCriticalSection());
   synth_->getModuleManager().removeBlock(block);
 
   block_updates_++;
