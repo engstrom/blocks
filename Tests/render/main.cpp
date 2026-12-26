@@ -6,12 +6,14 @@
 //   blocks_render reverb-check
 //   blocks_render playhead-check <preset.blocks>
 //   blocks_render add-remove-check <preset.blocks>
+//   blocks_render modulation-check
 //   blocks_render platform
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "vital/synthesis/effects/reverb.h"
 #include "add_remove_check.h"
+#include "modulation_check.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -396,8 +398,14 @@ int main(int argc, char* argv[]) {
     return playheadRender(args[1].getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile(args[2]),
                           juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
 
+  if (args.size() == 1 && args[0] == "modulation-check")
+    return modulationCheck();
+
+  if (args.size() == 4 && args[0] == "modulation-render")
+    return modulationRender(args[1].getIntValue(), args[2], juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
+
   std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
                "       blocks_render playhead-check <preset.blocks>\n       blocks_render add-remove-check <preset.blocks>\n"
-               "       blocks_render platform\n";
+               "       blocks_render modulation-check\n       blocks_render platform\n";
   return 2;
 }
