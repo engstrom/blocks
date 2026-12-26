@@ -1,0 +1,29 @@
+name: Render tests
+description: Compares every preset with this platform's references. Attaches the renders if any of them fail.
+
+inputs:
+  renderer:
+    description: Path to blocks_render
+    required: true
+  artifact:
+    description: Name of the artifact that holds the renders after a failure
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        KEEP_RENDERS: "1"
+        TMPDIR: ${{ runner.temp }}/renders
+        RENDERER: ${{ inputs.renderer }}
+      run: |
+        mkdir -p "$TMPDIR"
+        Tests/render/run.sh "$RENDERER"
+
+    - if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/renders
+        if-no-files-found: ignore

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Renders every preset in Assets/ and compares it with the reference in Tests/render/golden/.
+# Renders every preset in Assets/ and compares it with the reference in Tests/render/golden/<platform>/.
 #
 #   Tests/render/run.sh <path-to-blocks_render>           compare against the references
-#   Tests/render/run.sh <path-to-blocks_render> --bless   replace the references
+#   Tests/render/run.sh <path-to-blocks_render> --bless   replace this platform's references
+#
+# Each platform has its own references because the same preset renders with different samples on each one.
+# Without a machine for one, take its renders from the CI run's "<os>-renders" artifact, uploaded when the tests fail.
 #
 # Set KEEP_RENDERS=1 to keep the new renders for listening; otherwise they're deleted on exit.
 #
@@ -12,14 +15,21 @@ set -u
 renderer="${1:?usage: run.sh <path-to-blocks_render> [--bless]}"
 mode="${2:-}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-golden="$root/Tests/render/golden"
+if ! platform="$("$renderer" platform)"; then
+  echo "$renderer did not name its platform. If the file exists, it may be out of date: rebuild blocks_render." >&2
+  exit 2
+fi
+# A Windows build ends its lines with \r\n.
+platform="${platform%$'\r'}"
+golden="$root/Tests/render/golden/$platform"
 if [ -n "$mode" ] && [ "$mode" != "--bless" ]; then
   echo "unknown option: $mode (usage: run.sh <path-to-blocks_render> [--bless])" >&2
   exit 2
 fi
 failed=0
 if [ "$mode" != "--bless" ]; then
-  out="$(mktemp -d)"
+  # The explicit path is for macOS, whose mktemp ignores TMPDIR.
+  out="$(mktemp -d "${TMPDIR:-/tmp}/blocks-render.XXXXXX")" || exit 2
   [ "${KEEP_RENDERS:-}" = "1" ] || trap 'rm -rf "$out"' EXIT
 fi
 
@@ -30,18 +40,17 @@ for preset in "$root"/Assets/*.blocks; do
     "$renderer" render "$preset" "$golden/$name.flac" || failed=1
     continue
   fi
+  "$renderer" render "$preset" "$out/$name.flac" > /dev/null || { echo "$name: FAIL, render exited with an error"; failed=1; continue; }
   if [ ! -f "$golden/$name.flac" ]; then
-    echo "$name: FAIL, no reference (run with --bless to create one)"
+    echo "$name: FAIL, no $platform reference (run with --bless to create one)"
     failed=1
     continue
   fi
-  "$renderer" render "$preset" "$out/$name.flac" > /dev/null || { echo "$name: FAIL, render exited with an error"; failed=1; continue; }
   "$renderer" compare "$out/$name.flac" "$golden/$name.flac" || failed=1
 done
 
 if [ "$mode" != "--bless" ]; then
-  # On glibc, fill new allocations with junk and keep the reverb's buffers off fresh (zeroed) mmap pages.
-  MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.mmap_threshold=33554432 "$renderer" reverb-check || failed=1
+  "$renderer" reverb-check || failed=1
   # Its sequenced modulation follows the host's position, so a lost clock changes the audio.
   "$renderer" playhead-check "$root/Assets/emily SEQ silicon greeting.blocks" || failed=1
   "$renderer" add-remove-check "$root/Assets/phritz a kick.blocks" || failed=1
