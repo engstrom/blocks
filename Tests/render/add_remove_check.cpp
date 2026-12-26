@@ -3,10 +3,12 @@
 #include "add_remove_check.h"
 #include "blocks_plugin_processor.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <thread>
 
@@ -22,10 +24,13 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
 namespace {
 
-constexpr double kSampleRate = 44100.0;
+// The reverb's buffers are twice as long at the higher rate.
+constexpr double kSampleRates[] = { 44100.0, 96000.0 };
 constexpr int kBlockSize = 512;
 constexpr int kRounds = 10;
 constexpr int kNoteBlocks = 40;
+// One for each of the engine's voices, since every voice has buffers of its own.
+constexpr int kChord[] = { 48, 52, 55, 59, 60, 64, 67, 71 };
 constexpr double kMaxGrowthMb = 1.0;
 const char* const kEffects[] = { "delay", "reverb", "chorus", "flanger" };
 
@@ -39,18 +44,21 @@ std::optional<double> heapMb() {
 }
 
 struct Player {
-  explicit Player(const std::string& preset): owned(createPluginFilter()), plugin(dynamic_cast<PluginProcessor&>(*owned)) {
-    plugin.setPlayConfigDetails(0, 2, kSampleRate, kBlockSize);
+  Player(const std::string& preset, double sample_rate): owned(createPluginFilter()), plugin(dynamic_cast<PluginProcessor&>(*owned)) {
+    plugin.setPlayConfigDetails(0, 2, sample_rate, kBlockSize);
     plugin.setStateInformation(preset.data(), (int)preset.size());
-    plugin.prepareToPlay(kSampleRate, kBlockSize);
+    plugin.prepareToPlay(sample_rate, kBlockSize);
   }
 
   // Locks and checks for suspension the way JUCE's plugin wrappers do.
-  void playBlock() {
+  template<class Notes>
+  void playBlock(const Notes& notes) {
     juce::MidiBuffer midi;
     const int position = blocks_played % kNoteBlocks;
-    if (position == 0) midi.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)100), 0);
-    if (position == kNoteBlocks / 2) midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+    for (int note : notes) {
+      if (position == 0) midi.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8)100), 0);
+      if (position == kNoteBlocks / 2) midi.addEvent(juce::MidiMessage::noteOff(1, note), 0);
+    }
     buffer.clear();
     {
       const juce::ScopedLock lock(plugin.getCallbackLock());
@@ -75,22 +83,32 @@ struct Player {
   std::atomic<bool> finite { true };
 };
 
-// A second of notes with the effect added after the engine has started, or without it if effect is null.
-std::vector<float> renderWith(const std::string& preset, const char* effect, Index index) {
-  Player player(preset);
+// Adds the effect to a synth that has already been playing, or doesn't if it's null, then plays the chord one note at a
+// time. The synth takes the voice that has been free the longest, so each note gets a different one.
+std::vector<float> renderWith(const std::string& preset, double sample_rate, const char* effect, Index index) {
+  Player player(preset, sample_rate);
+  for (int block = 0; block < kNoteBlocks; block++) player.playBlock(kChord);
   if (effect && !player.plugin.editorAddedBlock2(effect, index)) return {};
   std::vector<float> samples;
-  for (int block = 0; block < 2 * kNoteBlocks; block++) {
-    player.playBlock();
-    samples.insert(samples.end(), player.buffer.getReadPointer(0), player.buffer.getReadPointer(0) + kBlockSize);
+  for (int note : kChord) {
+    for (int block = 0; block < kNoteBlocks; block++) {
+      player.playBlock(std::array { note });
+      samples.insert(samples.end(), player.buffer.getReadPointer(0), player.buffer.getReadPointer(0) + kBlockSize);
+    }
   }
   return samples;
 }
 
-float peak(const std::vector<float>& samples) {
-  float largest = 0.0f;
-  for (float sample : samples) largest = std::max(largest, std::abs(sample));
-  return largest;
+// The peak of the quietest note from renderWith().
+float quietestNote(const std::vector<float>& samples) {
+  float quietest = std::numeric_limits<float>::max();
+  constexpr size_t kNoteSamples = kNoteBlocks * kBlockSize;
+  for (size_t start = 0; start < samples.size(); start += kNoteSamples) {
+    float peak = 0.0f;
+    for (size_t i = start; i < start + kNoteSamples; i++) peak = std::max(peak, std::abs(samples[i]));
+    quietest = std::min(quietest, peak);
+  }
+  return samples.empty() ? 0.0f : quietest;
 }
 
 }
@@ -110,17 +128,20 @@ int addRemoveCheck(const juce::File& preset_file) {
     failed = 1;
   };
 
-  // An effect whose voices never got their buffers is silent.
-  const auto dry = renderWith(preset, nullptr, index);
-  for (auto effect : kEffects) {
-    const auto wet = renderWith(preset, effect, index);
-    if (peak(wet) < 0.01f) fail(std::string(effect) + " is silent");
-    else if (wet == dry) fail(std::string(effect) + " doesn't change the sound");
+  // A voice whose effect never got its buffers is silent.
+  for (double sample_rate : kSampleRates) {
+    const std::string at_rate = " at " + std::to_string((int)sample_rate) + " Hz";
+    const auto dry = renderWith(preset, sample_rate, nullptr, index);
+    for (auto effect : kEffects) {
+      const auto wet = renderWith(preset, sample_rate, effect, index);
+      if (quietestNote(wet) < 0.01f) fail(effect + (" is silent in a voice" + at_rate));
+      else if (wet == dry) fail(effect + (" doesn't change the sound" + at_rate));
+    }
   }
 
-  Player player(preset);
+  Player player(preset, kSampleRates[0]);
   std::atomic<bool> done { false };
-  std::thread audio([&] { while (!done) player.playBlock(); });
+  std::thread audio([&] { while (!done) player.playBlock(kChord); });
   auto addAndRemove = [&](const char* effect) {
     if (!player.plugin.editorAddedBlock2(effect, index)) return fail(std::string("couldn't add ") + effect);
     player.waitForBlocks(3);
