@@ -13,13 +13,45 @@
 #include "vital/synthesis/effects/reverb.h"
 #include "add_remove_check.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
+#include <new>
 #include <string>
 #include <vector>
 
 // Defined by the plugin. Going through it keeps this file from depending on the plugin's own headers.
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+
+namespace {
+
+constexpr unsigned char kJunk = 0xa5;
+std::atomic<bool> fill_new_memory { false };
+
+struct ScopedJunkFill {
+  ScopedJunkFill() { fill_new_memory = true; }
+  ~ScopedJunkFill() { fill_new_memory = false; }
+};
+
+void* allocate(std::size_t size) {
+  void* memory = std::malloc(size > 0 ? size : 1);
+  if (memory == nullptr) throw std::bad_alloc();
+  if (fill_new_memory) std::memset(memory, kJunk, size);
+  return memory;
+}
+
+} // namespace
+
+// New memory often happens to be zeroed, which hides a buffer that nothing cleared. Replacing these for the whole
+// renderer lets reverbCheck() fill it with junk instead, the same way on every platform.
+void* operator new(std::size_t size) { return allocate(size); }
+void* operator new[](std::size_t size) { return allocate(size); }
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete[](void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
 
 namespace {
 
@@ -29,7 +61,8 @@ constexpr double kLengthSeconds = 3.0;
 constexpr float kDefaultToleranceDb = -60.0f;
 
 // Names this build's folder in Tests/render/golden/. It comes from the build rather than from uname, which describes
-// the shell: an Intel build running under Rosetta needs the Intel references.
+// the shell: an Intel build running under Rosetta needs the Intel references. An unknown platform still builds;
+// run.sh then reports that it has no references.
 #if JUCE_MAC
   #define BLOCKS_RENDER_OS "macos"
 #elif JUCE_WINDOWS
@@ -37,14 +70,14 @@ constexpr float kDefaultToleranceDb = -60.0f;
 #elif JUCE_LINUX
   #define BLOCKS_RENDER_OS "linux"
 #else
-  #error "blocks_render has no name for this operating system"
+  #define BLOCKS_RENDER_OS "unknown"
 #endif
 #if JUCE_ARM && JUCE_64BIT
   #define BLOCKS_RENDER_CPU "arm64"
 #elif JUCE_INTEL && JUCE_64BIT
   #define BLOCKS_RENDER_CPU "x86_64"
 #else
-  #error "blocks_render has no name for this processor"
+  #define BLOCKS_RENDER_CPU "unknown"
 #endif
 constexpr const char* kPlatform = BLOCKS_RENDER_OS "-" BLOCKS_RENDER_CPU;
 
@@ -194,9 +227,25 @@ bool allZero(const vital::mono_float* data, int count) {
   return std::all_of(data, data + count, [](vital::mono_float value) { return value == 0.0f; });
 }
 
+// If the operator new above weren't the one in use, reverbCheck() could pass without testing anything.
+// Volatile, because the compiler may otherwise assume that new memory has no particular contents.
+bool newMemoryHoldsJunk() {
+  constexpr size_t kSize = 1 << 20;
+  void* memory = ::operator new[](kSize);
+  const volatile unsigned char* bytes = static_cast<const volatile unsigned char*>(memory);
+  const bool junk = bytes[0] == kJunk && bytes[kSize / 2] == kJunk && bytes[kSize - 1] == kJunk;
+  ::operator delete[](memory);
+  return junk;
+}
+
 // A sample-rate change reallocates the reverb's buffers without a hardReset(), so they must come back zeroed.
-// run.sh sets MALLOC_PERTURB_ so an unzeroed buffer holds junk rather than whatever fresh pages contain.
 int reverbCheck() {
+  const ScopedJunkFill fill;
+  if (!newMemoryHoldsJunk()) {
+    std::cout << "reverb-check: FAIL, new memory isn't filled with junk, so an uncleared buffer could go unnoticed\n";
+    return 1;
+  }
+
   vital::Reverb reverb;
   int current_rate = vital::kDefaultSampleRate;
   for (int sample_rate : { 96000, 44100, 192000 }) {
