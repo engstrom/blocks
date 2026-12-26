@@ -34,13 +34,10 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build
 
-      - name: Render tests
-        env:
-          KEEP_RENDERS: "1"
-          TMPDIR: ${{ runner.temp }}/renders
-        run: |
-          mkdir -p "$TMPDIR"
-          Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
+      - uses: ./.github/actions/render-tests
+        with:
+          renderer: build/blocks_render_artefacts/Release/blocks_render
+          artifact: linux-renders
 
       - name: pluginval
         shell: bash
@@ -51,14 +48,12 @@ jobs:
           xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 \
             --validate build/blocks_artefacts/Release/VST3/blocks.vst3 2>&1 | tee "$RUNNER_TEMP/pluginval.log"
 
-      - name: Keep renders and pluginval log
+      - name: Keep pluginval log
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: linux-test-output
-          path: |
-            ${{ runner.temp }}/renders
-            ${{ runner.temp }}/pluginval.log
+          name: linux-pluginval-log
+          path: ${{ runner.temp }}/pluginval.log
           if-no-files-found: ignore
 
   leak-check:
@@ -110,22 +105,10 @@ jobs:
           # A bare --parallel means unlimited make jobs, which exhausts the runner's memory.
           cmake --build build --parallel 3
 
-      - name: Render tests
-        shell: bash
-        env:
-          KEEP_RENDERS: "1"
-          TMPDIR: ${{ runner.temp }}/renders
-        run: |
-          mkdir -p "$TMPDIR"
-          Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render
-
-      - name: Keep renders
-        if: failure()
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/render-tests
         with:
-          name: macos-test-output
-          path: ${{ runner.temp }}/renders
-          if-no-files-found: ignore
+          renderer: build/blocks_render_artefacts/Release/blocks_render
+          artifact: macos-renders
 
   # No compiler cache here: the Visual Studio generator ignores CMAKE_<LANG>_COMPILER_LAUNCHER.
   windows:
@@ -141,19 +124,7 @@ jobs:
           cmake -B build
           cmake --build build --config Release --parallel
 
-      - name: Render tests
-        shell: bash
-        env:
-          KEEP_RENDERS: "1"
-          TMPDIR: ${{ runner.temp }}/renders
-        run: |
-          mkdir -p "$TMPDIR"
-          Tests/render/run.sh build/blocks_render_artefacts/Release/blocks_render.exe
-
-      - name: Keep renders
-        if: failure()
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/render-tests
         with:
-          name: windows-test-output
-          path: ${{ runner.temp }}/renders
-          if-no-files-found: ignore
+          renderer: build/blocks_render_artefacts/Release/blocks_render.exe
+          artifact: windows-renders
