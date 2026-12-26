@@ -50,7 +50,9 @@ void Delay<MemoryType>::resetFilters() {
 template<class MemoryType>
 void Delay<MemoryType>::setMaxSamples(int max_samples) {
   max_samples_ = max_samples;
-  if (memory_ && memory_->getSize() != utils::nextPowerOfTwo(max_samples)) {
+  if (memory_ && memory_->getSize() == utils::nextPowerOfTwo(max_samples))
+    memory_->clearAll();
+  else if (memory_) {
     auto new_memory = new MemoryType(max_samples);
     delete memory_;
     memory_ = new_memory;
