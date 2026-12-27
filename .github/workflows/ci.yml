@@ -84,6 +84,33 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
         run: build-asan/blocks_render_artefacts/RelWithDebInfo/blocks_render render "Assets/phritz a kick.blocks" leak-check.flac
 
+  thread-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/linux-deps
+
+      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-tsan
+
+      # Edits blocks and modulations while another thread plays audio; anything both use at once fails the job.
+      - name: Build renderer with ThreadSanitizer
+        run: |
+          cmake -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g -fno-omit-frame-pointer -fsanitize=thread" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+          cmake --build build-tsan --target blocks_render
+
+      # ThreadSanitizer can't start at some of the randomized addresses Ubuntu 24.04 uses, so setarch turns that off.
+      - name: Thread check
+        run: setarch -R build-tsan/blocks_render_artefacts/RelWithDebInfo/blocks_render edit-check
+
   macos:
     runs-on: macos-15
     timeout-minutes: 60
