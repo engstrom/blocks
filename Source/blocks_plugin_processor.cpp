@@ -828,8 +828,9 @@ std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(
       auto modulator = synth_->getModuleManager().getModule(connection->source->name);
       auto target = synth_->getModuleManager().getModule(new_block->name);
       auto model = synth_->getModuleManager().addConnection(modulator, target, connection->parameter_name_);
-      model->parameter_map_["amount"]->value_processor->set(connection->parameter_map_["amount"]->value);
-      model->parameter_map_["bipolar"]->value_processor->set(connection->parameter_map_["bipolar"]->value);
+      // Only the values, because it has no engine modulation to set until it's connected.
+      model->parameter_map_["amount"]->value = connection->parameter_map_["amount"]->value;
+      model->parameter_map_["bipolar"]->value = connection->parameter_map_["bipolar"]->value;
       connectModulationFromModel(model);
     }
   }
