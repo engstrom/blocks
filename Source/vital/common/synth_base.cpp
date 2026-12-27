@@ -852,6 +852,9 @@ std::shared_ptr<model::Connection> SynthBase::createConnectionModel(int modulato
 }
 
 void SynthBase::connectModulation(int modulator_index, std::string target_name, std::string parameter_name) {
+  // The audio thread reads the same lists when it rebuilds every modulation after a block changes.
+  const ScopedLock lock(getCriticalSection());
+
   auto connection_model = createConnectionModel(modulator_index, target_name, parameter_name);
   if (!connection_model) return;
 
@@ -888,11 +891,17 @@ vital::BlocksVoiceHandler* SynthBase::getVoiceHandler() {
 // vital::BlocksVoiceHa
 
 std::shared_ptr<model::Block> SynthBase::addBlock(std::string type, Index index, int number) {
-  auto block = module_manager_.addBlock(type, index, number);
+  // Not locked as a whole, because the voice handler allocates memory outside the lock.
+  std::shared_ptr<model::Block> block;
+  {
+    const ScopedLock lock(getCriticalSection());
+    block = module_manager_.addBlock(type, index, number);
+  }
   if (!block) return nullptr;
   try {
     getVoiceHandler()->addBlock(block, getCriticalSection());
   } catch (...) {
+    const ScopedLock lock(getCriticalSection());
     module_manager_.removeBlock(block);
     throw;
   }
@@ -907,12 +916,14 @@ std::shared_ptr<model::Block> SynthBase::addBlock(std::string type, Index index,
 }
 
 std::shared_ptr<model::Module> SynthBase::addModulator(std::string type, int number, int colour_id) {
+  const ScopedLock lock(getCriticalSection());
   auto modulator = module_manager_.addModulator(type, number, colour_id);
   getVoiceHandler()->addModulator(modulator);
   return modulator;
 }
 
 void SynthBase::repositionBlock(Index from, Index to) {
+  const ScopedLock lock(getCriticalSection());
   auto block = getModuleManager().getBlock(from);
 
   if (block->length > 1) {

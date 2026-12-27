@@ -591,6 +591,7 @@ void PluginProcessor::removeModulator(int index) {
     disconnect(connections.front());
   }
 
+  const juce::ScopedLock lock(getCriticalSection());
   getVoiceHandler()->removeModulator(index, modulator->id.type, modulator->name);
   getModuleManager().removeModulator(index);
 }
@@ -630,7 +631,11 @@ void PluginProcessor::removeBlock(const Index& index) {
   }
 
   getVoiceHandler()->removeBlock(index, block, getCriticalSection());
-  synth_->getModuleManager().removeBlock(block);
+  {
+    // Not held for the line above, which frees the block's memory after it lets go of the lock.
+    const juce::ScopedLock lock(getCriticalSection());
+    synth_->getModuleManager().removeBlock(block);
+  }
 
   block_updates_++;
 }
@@ -807,6 +812,8 @@ std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(
     Index adjusted_index = index + delta;
     auto new_block = synth_->addBlock(copied_block.id.type, adjusted_index);
     if (!new_block) continue;
+
+    const juce::ScopedLock lock(getCriticalSection());
 
     // block might be moved/modified between copy and paste
     auto copied_block_now = synth_->getModuleManager().getModule(copied_block.name);
