@@ -10,7 +10,7 @@ namespace {
 
 constexpr int kRounds = 40;
 
-// Every kind of edit the editor makes to the lists of blocks, modulators and modulations. Returns what went wrong.
+// Makes the editor's edits to blocks, modulators and modulations, except loading presets. Returns what went wrong.
 std::string editEverything(Player& player, bool wait) {
   auto& plugin = player.plugin;
   // Without waiting, edits land in the middle of the audio thread's rebuild after the edits before them.
@@ -21,6 +21,7 @@ std::string editEverything(Player& player, bool wait) {
   auto filter = plugin.editorAddedBlock2("filter", { 0, 1 });
   next();
   if (!osc || !filter) return "couldn't add a block";
+  // Before anything is modulated, because pasting a modulated block can crash (#33).
   if (plugin.editorPastedIndices({ *osc, *filter }, { 2, 0 }).size() != 2) return "couldn't paste";
   next();
   auto lfo = plugin.editorAddedModulator2("lfo");

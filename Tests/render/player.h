@@ -4,6 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -46,7 +48,15 @@ struct Player {
 
   void waitForBlocks(int count) const {
     const int target = blocks_played + count;
-    while (blocks_played < target) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (blocks_played < target) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        // The audio thread can't be joined if it's stuck, so there's no way to return from here.
+        std::cerr << "FAIL, the audio thread stopped playing" << std::endl;
+        std::_Exit(1);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
   }
 
   std::unique_ptr<juce::AudioProcessor> owned;
