@@ -24,7 +24,8 @@ const Modulation kModulations[] = {
   { "envelope", "level", -0.5f, 1.0f },
 };
 
-// Compares both the settings the editor shows and presets save, and the ones the engine plays.
+// Compares both the engine's settings, which the editor shows and presets save, and the stored ones, which the engine gets
+// again whenever it makes its modulations again.
 std::string wrongSetting(PluginProcessor& plugin, const std::shared_ptr<model::Block>& block) {
   if (plugin.getModuleManager().getConnectionsOfTarget(block).size() != std::size(kModulations)) return "the wrong number of modulations";
   for (int i = 0; i < (int)std::size(kModulations); i++) {
@@ -35,7 +36,7 @@ std::string wrongSetting(PluginProcessor& plugin, const std::shared_ptr<model::B
       auto parameter = modulation->parameter_map_[setting];
       const float engine_value = parameter->value_processor->value();
       if (parameter->value != value || engine_value != value)
-        return std::string(expected.parameter) + " modulation's " + setting + " is " + std::to_string(parameter->value) + " in the editor and "
+        return std::string(expected.parameter) + " modulation's " + setting + " is " + std::to_string(parameter->value) + " stored and "
              + std::to_string(engine_value) + " in the engine instead of " + std::to_string(value);
     }
   }
