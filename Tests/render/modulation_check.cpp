@@ -1,5 +1,6 @@
 // Deletes an oscillator that has a modulation, brings its processor back as a new oscillator, and checks that nothing of
-// the modulation is left in the sound.
+// the modulation is left in the sound. Also removes a modulation whose amount is modulated, and checks that the next
+// modulation, which gets the same name, starts without that.
 
 #include "modulation_check.h"
 #include "blocks_plugin_processor.h"
@@ -38,6 +39,31 @@ const Case kCases[] = {
   { "lfo connected by another thread and block deleted between audio blocks", "lfo", "transpose", false, false, true },
 };
 
+enum class Remove { kConnection, kConnectionByName, kBlock, kModulator };
+
+struct AmountCase {
+  const char* name;
+  Remove remove;
+  // Which modulator goes to the amount. 0 is the one that also has the modulation being removed.
+  int amount_modulator;
+  bool chained;
+};
+
+const AmountCase kAmountCases[] = {
+  { "amount of a disconnected modulation", Remove::kConnection, 1, false },
+  { "amount of a modulation disconnected by name", Remove::kConnectionByName, 1, false },
+  { "amount of a deleted block's modulation", Remove::kBlock, 1, false },
+  { "amount of a deleted modulator's modulation", Remove::kModulator, 1, false },
+  { "amount of a deleted modulator's modulation, from the same modulator", Remove::kModulator, 0, false },
+  { "amount of an amount of a disconnected modulation", Remove::kConnection, 1, true },
+};
+
+constexpr int kCaseCount = (int)std::size(kCases) + (int)std::size(kAmountCases);
+
+const char* caseName(int index) {
+  return index < (int)std::size(kCases) ? kCases[index].name : kAmountCases[index - std::size(kCases)].name;
+}
+
 struct Session {
   Session(): owned(createPluginFilter()), plugin(dynamic_cast<PluginProcessor&>(*owned)) {
     plugin.setPlayConfigDetails(0, 2, kSampleRate, kBlockSize);
@@ -54,6 +80,22 @@ struct Session {
     }
   }
 
+  bool hasModulationLeft() {
+    auto& bank = plugin.getModulationBank();
+    for (int i = 0; i < (int)bank.numConnections(); i++)
+      if (!bank.atIndex(i)->source_name.empty() || !bank.atIndex(i)->destination_name.empty()) return true;
+    return !plugin.getModulations().empty();
+  }
+
+  bool renderNote(const juce::File& out_file) {
+    samples.clear();
+    const auto on = juce::MidiMessage::noteOn(1, 60, (juce::uint8)100);
+    const auto off = juce::MidiMessage::noteOff(1, 60);
+    play(kNoteBlocks, &on);
+    play(kNoteBlocks, &off);
+    return out_file.replaceWithData(samples.data(), samples.size() * sizeof(float));
+  }
+
   std::unique_ptr<juce::AudioProcessor> owned;
   PluginProcessor& plugin;
   juce::AudioBuffer<float> buffer { 2, kBlockSize };
@@ -66,12 +108,65 @@ float peak(const std::vector<float>& samples) {
   return result;
 }
 
+// Every variant modulates the transpose, removes that modulation and makes it again. "plain" never modulates its amount,
+// "deleted" does before the removal, and "modulated" does after making it again.
+int amountRender(const AmountCase& test, const juce::String& variant, const juce::File& out_file) {
+  const Index position { 0, 0 };
+  Session session;
+  auto& plugin = session.plugin;
+
+  auto osc = plugin.editorAddedBlock2("osc", position);
+  if (!osc) return 2;
+  for (int i = 0; i < 3; i++)
+    if (!plugin.editorAddedModulator2("lfo")) return 2;
+  session.play(kSettleBlocks);
+
+  plugin.editorConnectedModulation(0, osc->name, "transpose");
+  if (plugin.getModulations().size() != 1) return 2;
+  const auto name = plugin.getModulations()[0]->name;
+  if (variant == "deleted") {
+    plugin.editorConnectedModulation(test.amount_modulator, name, "amount");
+    if (plugin.getModulations().size() != 2) return 2;
+    if (test.chained) {
+      plugin.editorConnectedModulation(2, plugin.getModulations()[1]->name, "amount");
+      if (plugin.getModulations().size() != 3) return 2;
+    }
+  }
+  session.play(kSettleBlocks);
+
+  int modulator = 0;
+  if (test.remove == Remove::kConnection) {
+    plugin.editorDisconnectedModulation(0);
+  } else if (test.remove == Remove::kConnectionByName) {
+    plugin.editorDisconnectedModulation(plugin.getModulator2(0)->id, osc->name, "transpose");
+  } else if (test.remove == Remove::kBlock) {
+    plugin.editorRemovedBlock(position);
+    osc = plugin.editorAddedBlock2("osc", position);
+  } else {
+    plugin.editorRemovedModulator(0);
+    if (!plugin.editorAddedModulator2("lfo")) return 2;
+    modulator = 2;
+  }
+  if (!osc) return 2;
+  session.play(kSettleBlocks);
+  if (session.hasModulationLeft()) return kModulationLeft;
+
+  plugin.editorConnectedModulation(modulator, osc->name, "transpose");
+  if (plugin.getModulations().size() != 1 || plugin.getModulations()[0]->name != name) return 2;
+  // The default is the maximum, which modulating it can't raise.
+  plugin.getModulations()[0]->parameter_map_["amount"]->set(0.25f);
+  if (variant == "modulated") plugin.editorConnectedModulation(1, name, "amount");
+  session.play(kSettleBlocks);
+  return session.renderNote(out_file) ? 0 : 2;
+}
+
 }
 
 // Every variant makes the same edits apart from the modulation. "plain" never connects it, "deleted" connects it to the
 // oscillator that is about to be deleted, and "modulated" connects it to the one that is played.
 int modulationRender(int index, const juce::String& variant, const juce::File& out_file) {
-  if (index < 0 || index >= (int)std::size(kCases)) return 2;
+  if (index < 0 || index >= kCaseCount) return 2;
+  if (index >= (int)std::size(kCases)) return amountRender(kAmountCases[index - std::size(kCases)], variant, out_file);
   const auto& test = kCases[index];
   const Index position { 0, 0 };
   Session session;
@@ -119,11 +214,7 @@ int modulationRender(int index, const juce::String& variant, const juce::File& o
   }
   session.play(kSettleBlocks);
 
-  if (variant == "deleted") {
-    auto& bank = plugin.getModulationBank();
-    for (int i = 0; i < (int)bank.numConnections(); i++)
-      if (!bank.atIndex(i)->source_name.empty() || !bank.atIndex(i)->destination_name.empty()) return kModulationLeft;
-  }
+  if (variant == "deleted" && session.hasModulationLeft()) return kModulationLeft;
 
   // Takes the slot the deleted modulation had, so anything that slot still reaches would be modulated too.
   auto other = plugin.editorAddedBlock2("osc", { 0, 1 });
@@ -132,12 +223,7 @@ int modulationRender(int index, const juce::String& variant, const juce::File& o
   plugin.editorConnectedModulation(0, other->name, test.parameter);
   session.play(kSettleBlocks);
 
-  session.samples.clear();
-  const auto on = juce::MidiMessage::noteOn(1, 60, (juce::uint8)100);
-  const auto off = juce::MidiMessage::noteOff(1, 60);
-  session.play(kNoteBlocks, &on);
-  session.play(kNoteBlocks, &off);
-  return out_file.replaceWithData(session.samples.data(), session.samples.size() * sizeof(float)) ? 0 : 2;
+  return session.renderNote(out_file) ? 0 : 2;
 }
 
 int modulationCheck() {
@@ -146,9 +232,9 @@ int modulationCheck() {
   dir.createDirectory();
   int failed = 0;
 
-  for (int i = 0; i < (int)std::size(kCases); i++) {
+  for (int i = 0; i < kCaseCount; i++) {
     auto fail = [&](const std::string& why) {
-      std::cout << "modulation-check: FAIL, " << kCases[i].name << ": " << why << "\n";
+      std::cout << "modulation-check: FAIL, " << caseName(i) << ": " << why << "\n";
       failed = 1;
     };
     // Each in its own process, because a second processor in the same process doesn't render exactly like the first.
@@ -161,7 +247,7 @@ int modulationCheck() {
           || !child.waitForProcessToFinish(120000) || (child.getExitCode() != 0 && child.getExitCode() != kModulationLeft))
         fail(std::string(variant) + " render crashed or exited with an error");
       else if (child.getExitCode() == kModulationLeft)
-        fail("the deleted block's modulation still has its slot");
+        fail("a removed modulation is still there");
       else if (!out.loadFileAsData(data) || data.isEmpty())
         fail(std::string(variant) + " render can't be read");
       else {
@@ -180,7 +266,7 @@ int modulationCheck() {
     if (deleted != plain) {
       float difference = 0.0f;
       for (size_t s = 0; s < std::min(plain.size(), deleted.size()); s++) difference = std::max(difference, std::abs(plain[s] - deleted[s]));
-      fail("the new oscillator differs from one that was never modulated by up to " + std::to_string(difference));
+      fail("the removed modulation still changes the sound by up to " + std::to_string(difference));
     }
   }
   dir.deleteRecursively();

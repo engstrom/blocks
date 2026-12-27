@@ -584,10 +584,11 @@ void PluginProcessor::editorRemovedModulator(int index) {
 void PluginProcessor::removeModulator(int index) {
   auto modulator = synth_->getModuleManager().getModulator(index);
 
-  auto module_connections = synth_->getModuleManager().getConnectionsOfSource(modulator);
-
-  for (auto connection : module_connections) {
-    disconnect(connection);
+  // Disconnecting one can remove others of the same modulator, so the list is read again each time.
+  while (true) {
+    auto connections = synth_->getModuleManager().getConnectionsOfSource(modulator);
+    if (connections.empty()) break;
+    disconnect(connections.front());
   }
 
   getVoiceHandler()->removeModulator(index, modulator->id.type, modulator->name);
@@ -606,6 +607,11 @@ void PluginProcessor::disconnect(std::shared_ptr<model::Connection>& connection)
 
   synth_->disconnectModulation(connection->vital_connection_);
   getModuleManager().removeConnection(connection);
+
+  // The next modulation gets this one's name, and would be changed by anything that still targets its amount.
+  for (auto dependent : getModuleManager().getConnectionsOfTarget(connection)) {
+    disconnect(dependent);
+  }
 }
 
 std::shared_ptr<model::Module> PluginProcessor::editorAddedModulator2(std::string code) {
