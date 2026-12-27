@@ -1,11 +1,10 @@
 // Adds and removes effect blocks while another thread plays audio, as a player does from the editor.
 
 #include "add_remove_check.h"
-#include "blocks_plugin_processor.h"
+#include "player.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -20,17 +19,11 @@
 #endif
 #endif
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
-
 namespace {
 
 // The reverb's buffers are twice as long at the higher rate.
 constexpr double kSampleRates[] = { 44100.0, 96000.0 };
-constexpr int kBlockSize = 512;
 constexpr int kRounds = 10;
-constexpr int kNoteBlocks = 40;
-// One for each of the engine's voices, since every voice has buffers of its own.
-constexpr int kChord[] = { 48, 52, 55, 59, 60, 64, 67, 71 };
 constexpr double kMaxGrowthMb = 1.0;
 const char* const kEffects[] = { "delay", "reverb", "chorus", "flanger" };
 
@@ -42,46 +35,6 @@ std::optional<double> heapMb() {
 #endif
   return {};
 }
-
-struct Player {
-  Player(const std::string& preset, double sample_rate): owned(createPluginFilter()), plugin(dynamic_cast<PluginProcessor&>(*owned)) {
-    plugin.setPlayConfigDetails(0, 2, sample_rate, kBlockSize);
-    plugin.setStateInformation(preset.data(), (int)preset.size());
-    plugin.prepareToPlay(sample_rate, kBlockSize);
-  }
-
-  // Locks and checks for suspension the way JUCE's plugin wrappers do.
-  template<class Notes>
-  void playBlock(const Notes& notes) {
-    juce::MidiBuffer midi;
-    const int position = blocks_played % kNoteBlocks;
-    for (int note : notes) {
-      if (position == 0) midi.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8)100), 0);
-      if (position == kNoteBlocks / 2) midi.addEvent(juce::MidiMessage::noteOff(1, note), 0);
-    }
-    buffer.clear();
-    {
-      const juce::ScopedLock lock(plugin.getCallbackLock());
-      if (!plugin.isSuspended()) plugin.processBlock(buffer, midi);
-    }
-    for (int channel = 0; channel < buffer.getNumChannels(); channel++) {
-      for (int i = 0; i < kBlockSize; i++)
-        if (!std::isfinite(buffer.getSample(channel, i))) finite = false;
-    }
-    blocks_played++;
-  }
-
-  void waitForBlocks(int count) const {
-    const int target = blocks_played + count;
-    while (blocks_played < target) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-
-  std::unique_ptr<juce::AudioProcessor> owned;
-  PluginProcessor& plugin;
-  juce::AudioBuffer<float> buffer { 2, kBlockSize };
-  std::atomic<int> blocks_played { 0 };
-  std::atomic<bool> finite { true };
-};
 
 // Adds the effect to a synth that has already been playing, or doesn't if it's null, then plays the chord one note at a
 // time. The synth takes the voice that has been free the longest, so each note gets a different one.
