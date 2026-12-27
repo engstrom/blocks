@@ -259,7 +259,13 @@ void SynthBase::disconnectModulation(const std::string& source, const std::strin
 }
 
 void SynthBase::clearModulations() {
-  clearModulationQueue();
+  // Nothing else still knows about a connection that is waiting to be disconnected. The ones waiting to be connected are
+  // dropped: changes queued by different threads can come out in the wrong order, and a connect applied after its own
+  // disconnect would stay for good.
+  vital::modulation_change waiting;
+  while (getNextModulationChange(waiting)) {
+    if (waiting.disconnecting) engine_->disconnectModulation(waiting);
+  }
 
   while (mod_connections_.size()) {
     vital::ModulationConnection* connection = *mod_connections_.begin();

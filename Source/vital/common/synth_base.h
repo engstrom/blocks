@@ -175,12 +175,6 @@ protected:
     return modulation_change_queue_.try_dequeue_non_interleaved(change);
   }
 
-  inline void clearModulationQueue() {
-    vital::modulation_change change;
-    while (modulation_change_queue_.try_dequeue_non_interleaved(change))
-      ;
-  }
-
   void processAudio(AudioSampleBuffer* buffer, int channels, int samples, int offset);
   void processAudioWithInput(AudioSampleBuffer* buffer, const vital::poly_float* input_buffer,
     int channels, int samples, int offset);
