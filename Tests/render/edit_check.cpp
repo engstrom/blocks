@@ -21,9 +21,6 @@ std::string editEverything(Player& player, bool wait) {
   auto filter = plugin.editorAddedBlock2("filter", { 0, 1 });
   next();
   if (!osc || !filter) return "couldn't add a block";
-  // Before anything is modulated, because pasting a modulated block can crash (#33).
-  if (plugin.editorPastedIndices({ *osc, *filter }, { 2, 0 }).size() != 2) return "couldn't paste";
-  next();
   auto lfo = plugin.editorAddedModulator2("lfo");
   auto envelope = plugin.editorAddedModulator2("envelope");
   if (!lfo || !envelope) return "couldn't add a modulator";
@@ -36,6 +33,9 @@ std::string editEverything(Player& player, bool wait) {
   plugin.editorConnectedModulation(1, osc->name, "level");
   plugin.editorConnectedModulation(0, filter->name, "cutoff");
   if (plugin.getModulations().size() != 4) return "couldn't connect every modulation";
+  next();
+  if (plugin.editorPastedIndices({ *osc, *filter }, { 2, 0 }).size() != 2) return "couldn't paste";
+  if (plugin.getModulations().size() != 7) return "couldn't paste every modulation";
   next();
 
   plugin.editorRepositionedBlock({ 0, 1 }, { 1, 2 });
