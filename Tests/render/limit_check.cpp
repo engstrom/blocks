@@ -1,11 +1,15 @@
-// Goes over the synth's limits on modulators of each type and on modulations, and checks that what doesn't fit is left out.
+// Goes over the synth's limits on blocks and modulators of each type and on modulations, and off its grid, and checks that
+// what doesn't fit is left out.
 
 #include "limit_check.h"
 #include "player.h"
+#include "PluginEditor.h"
 #include "model/ModelConstants.h"
+#include "model/PresetCoder.h"
 #include "util/json.hpp"
 #include <iostream>
 #include <iterator>
+#include <vector>
 
 namespace {
 
@@ -122,6 +126,141 @@ std::string loadTooMany() {
   return player.finite ? "" : "non-finite samples";
 }
 
+// One that holds any value in its range, unlike those that choose from a list.
+std::shared_ptr<vital::ValueDetails> firstModulatable(const model::Module& module) {
+  for (auto& parameter : module.parameters_)
+    if (parameter->modulatable && parameter->value_scale != ValueScale::kIndexed) return parameter;
+  return nullptr;
+}
+
+std::vector<std::shared_ptr<model::Module>> modulesOf(PluginProcessor& plugin, const std::string& type, bool blocks) {
+  std::vector<std::shared_ptr<model::Module>> modules;
+  if (blocks) {
+    for (auto& block : plugin.getModuleManager().getBlocks())
+      if (block->id.type == type) modules.push_back(block);
+  } else {
+    for (auto& modulator : plugin.getModulators2())
+      if (modulator->id.type == type) modules.push_back(modulator);
+  }
+  return modules;
+}
+
+int countBlockComponents(const juce::Component& component) {
+  int count = dynamic_cast<const BlockComponent*>(&component) ? 1 : 0;
+  for (auto child : component.getChildren()) count += countBlockComponents(*child);
+  return count;
+}
+
+// Loads a preset with one block or modulator over the limit, each with a modulation. Each has a setting of its own, and its
+// modulation the same amount, to tell which one a modulation ends up on. The one over the limit has a number the synth
+// doesn't, so if it's listed first, it takes the place of another, and the rest have to move.
+std::string loadTooManyModules(const std::string& type, bool blocks, bool extra_first, bool with_editor) {
+  constexpr int kLimit = model::MAX_MODULES_PER_TYPE;
+  auto setting = [](int i) { return 0.05f * (i + 1); };
+  nlohmann::json preset;
+  std::string parameter;
+  {
+    Player player({}, 44100.0);
+    auto& plugin = player.plugin;
+    auto osc = plugin.editorAddedBlock2("osc", { 0, 0 });
+    if (!osc) return "couldn't add a block";
+    if (blocks) {
+      if (!plugin.editorAddedModulator2("lfo")) return "couldn't add a modulator";
+      for (int slot = 0; (int)modulesOf(plugin, type, true).size() < kLimit; slot++)
+        if (!plugin.editorAddedBlock2(type, { 1 + slot % 4, slot / 4 })) return "couldn't add as many as the limit";
+    } else {
+      for (int i = 0; i < kLimit; i++)
+        if (!plugin.editorAddedModulator2(type)) return "couldn't add as many as the limit";
+    }
+
+    const auto modules = modulesOf(plugin, type, blocks);
+    parameter = firstModulatable(*modules[0])->name;
+    for (int i = 0; i < kLimit; i++)
+      plugin.editorConnectedModulation(blocks ? 0 : i, blocks ? modules[i]->name : osc->name, blocks ? parameter : "pan");
+    if ((int)plugin.getModulations().size() != kLimit) return "couldn't connect the modulations";
+
+    juce::MemoryBlock state;
+    plugin.getStateInformation(state);
+    preset = nlohmann::json::parse(state.toString().toStdString());
+  }
+
+  std::vector<nlohmann::json> modules;
+  std::vector<nlohmann::json> others;
+  for (auto& module : preset[blocks ? "blocks" : "modulators"])
+    (module["name"].get<std::string>().rfind(type + " ", 0) == 0 ? modules : others).push_back(module);
+  auto extra = modules.back();
+  extra["name"] = type + " " + std::to_string(kLimit + 1);
+  if (blocks) extra["index"] = { model::columns - 1, model::rows - 1 };
+  modules.insert(extra_first ? modules.begin() : modules.end(), extra);
+
+  const auto modulation = preset["modulations"].back();
+  preset["modulations"] = nlohmann::json::array();
+  for (int i = 0; i < (int)modules.size(); i++) {
+    modules[i]["parameters"][parameter] = setting(i);
+    auto own = modulation;
+    own[blocks ? "target" : "source"] = modules[i]["name"];
+    own["amount"] = setting(i);
+    own["number"] = i + 1;
+    preset["modulations"].push_back(own);
+  }
+  others.insert(others.end(), modules.begin(), modules.end());
+  preset[blocks ? "blocks" : "modulators"] = others;
+
+  Player player({}, 44100.0);
+  auto& plugin = player.plugin;
+  std::unique_ptr<juce::AudioProcessorEditor> editor;
+  if (with_editor) editor.reset(plugin.createEditorIfNeeded());
+  const auto state = preset.dump();
+  plugin.setStateInformation(state.data(), (int)state.size());
+  // The plugin does this from the message loop, which doesn't run here.
+  if (editor) dynamic_cast<PluginEditor&>(*editor).mainComponent.loadState(*PresetCoder().decode(state));
+
+  const auto loaded = modulesOf(plugin, type, blocks);
+  if ((int)loaded.size() != kLimit) return "loaded " + std::to_string(loaded.size());
+  for (int i = 0; i < kLimit; i++)
+    if (std::abs(firstModulatable(*loaded[i])->value_processor->value() - setting(i)) > 1e-4f) return "number " + std::to_string(i + 1) + " has the wrong settings";
+
+  const auto modulations = plugin.getModulations();
+  if ((int)modulations.size() != kLimit) return "loaded " + std::to_string(modulations.size()) + " modulations";
+  for (int i = 0; i < kLimit; i++) {
+    const auto& end = blocks ? modulations[i]->target : modulations[i]->source;
+    if (end != loaded[i]) return "modulation " + std::to_string(i + 1) + " is on " + end->name + " instead of " + loaded[i]->name;
+    if (std::abs(modulations[i]->parameter_map_["amount"]->value - setting(i)) > 1e-4f) return "modulation " + std::to_string(i + 1) + " has the wrong amount";
+  }
+  if (editor) {
+    const int shown = countBlockComponents(*editor);
+    const int expected = (int)plugin.getModuleManager().getBlocks().size();
+    if (shown != expected) return "the editor shows " + std::to_string(shown) + " blocks instead of " + std::to_string(expected);
+  }
+  if (silent(player)) return "silent";
+  return player.finite ? "" : "non-finite samples";
+}
+
+// Loads a preset with a block past each edge of the grid, and two in the same place.
+std::string loadMisplaced() {
+  nlohmann::json preset;
+  {
+    Player player({}, 44100.0);
+    if (!player.plugin.editorAddedBlock2("osc", { 0, 0 })) return "couldn't add a block";
+    juce::MemoryBlock state;
+    player.plugin.getStateInformation(state);
+    preset = nlohmann::json::parse(state.toString().toStdString());
+  }
+  auto block = preset["blocks"].back();
+  int number = 2;
+  for (auto [column, row] : { std::pair { -1, 0 }, std::pair { 0, -1 }, std::pair { model::columns, 0 }, std::pair { 0, model::rows }, std::pair { 0, 0 } }) {
+    block["name"] = "osc " + std::to_string(number++);
+    block["index"] = { column, row };
+    preset["blocks"].push_back(block);
+  }
+
+  Player player(preset.dump(), 44100.0);
+  const int count = (int)player.plugin.getModuleManager().getBlocks().size();
+  if (count != 1) return "loaded " + std::to_string(count) + " blocks instead of 1";
+  if (silent(player)) return "silent";
+  return player.finite ? "" : "non-finite samples";
+}
+
 }
 
 int limitCheck() {
@@ -132,12 +271,24 @@ int limitCheck() {
     std::cout << "limit-check: FAIL, " << type << ": " << error << std::endl;
     failed = 1;
   }
-  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany } }) {
+  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced } }) {
     const auto error = check();
     if (error.empty()) continue;
     std::cout << "limit-check: FAIL, " << name << ": " << error << std::endl;
     failed = 1;
   }
+  auto check_loading = [&](const std::string& type, bool blocks) {
+    for (bool extra_first : { false, true }) {
+      for (bool with_editor : { false, true }) {
+        const auto error = loadTooManyModules(type, blocks, extra_first, with_editor);
+        if (error.empty()) continue;
+        std::cout << "limit-check: FAIL, loading 9 of " << type << (extra_first ? ", the extra one first" : "") << (with_editor ? ", with the editor open" : "") << ": " << error << std::endl;
+        failed = 1;
+      }
+    }
+  };
+  for (auto type : { "osc", "filter", "reverb", "delay", "drive", "chorus", "flanger", "phaser", "noise" }) check_loading(type, true);
+  for (auto type : { "lfo", "envelope", "random" }) check_loading(type, false);
   if (!failed) std::cout << "limit-check: ok\n";
   return failed;
 }

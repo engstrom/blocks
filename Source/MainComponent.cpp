@@ -732,10 +732,8 @@ void MainComponent::sliderValueChanged(Slider* slider) {
 // void MainComponent::sliderValueChanged
 
 void MainComponent::loadState(Preset preset) {
-  for (auto presetBlock : preset.blocks) {
-    auto block = delegate->getBlock2(Index { presetBlock.index.first, presetBlock.index.second });
-    spawnBlockComponent(block);
-  }
+  // Not the preset's list, since the synth leaves out blocks that don't fit.
+  for (auto block : delegate->getBlocks()) spawnBlockComponent(block);
 
   // for (auto presetTab : preset.tabs) {
   //   auto tab = delegate->getTab(presetTab.column);

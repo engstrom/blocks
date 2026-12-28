@@ -417,6 +417,10 @@ std::shared_ptr<model::Block> PluginProcessor::getBlock2(Index index) {
   return (index.row == -1 || index.column == -1) ? nullptr : synth_->getModuleManager().getBlock(index);
 }
 
+std::vector<std::shared_ptr<model::Block>> PluginProcessor::getBlocks() {
+  return getModuleManager().getBlocks();
+}
+
 // #pragma warning(default:4716)
 // std::shared_ptr<Tab> PluginProcessor::getTab(int column) {
   // return moduleManager.getTab(column);
@@ -480,9 +484,15 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   //     tab->parameterMap[key]->audioParameter->setValue(val);
   // }
 
+  // A module gets another number when the synth doesn't have the preset's, so modulations look theirs up by the preset's name.
+  std::map<std::string, std::shared_ptr<model::Module>> loaded_modules;
+  for (auto column_control : getModuleManager().pool.column_controls_) loaded_modules.emplace(column_control->name, column_control);
+
   for (auto presetBlock : preset.blocks) {
     Index index = { presetBlock.index.first, presetBlock.index.second };
     auto block = addBlock(presetBlock.id.type, index, presetBlock.id.number);
+    if (!block) continue;
+    loaded_modules.emplace(presetBlock.id.getName(), block);
 
     for (auto const& [key, val] : presetBlock.parameters) {
       block->parameter_map_[key]->set(val);
@@ -496,16 +506,21 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
 
   for (auto presetModulator : preset.modulators) {
     auto modulator = addModulator(presetModulator.id.type, presetModulator.id.number, presetModulator.colour);
+    if (!modulator) continue;
+    loaded_modules.emplace(presetModulator.id.getName(), modulator);
+
     for (auto const& [key, val] : presetModulator.parameters)
       modulator->parameter_map_[key]->set(val);
   }
 
   for (auto presetConnection : preset.connections_) {
-    auto modulator = synth_->getModuleManager().getModule(presetConnection.source);
+    auto modulator = loaded_modules.find(presetConnection.source);
+    auto target = loaded_modules.find(presetConnection.target);
+    if (modulator == loaded_modules.end() || target == loaded_modules.end()) continue;
 
-    auto target = synth_->getModuleManager().getModule(presetConnection.target);
-    auto model = synth_->getModuleManager().addConnection(modulator, target, presetConnection.parameter, presetConnection.number);
+    auto model = synth_->getModuleManager().addConnection(modulator->second, target->second, presetConnection.parameter, presetConnection.number);
     if (!model) continue;
+    loaded_modules.emplace(ID { "modulation", presetConnection.number }.getName(), model);
 
     model->parameter_map_["amount"]->value = presetConnection.amount;
     model->parameter_map_["bipolar"]->value = presetConnection.bipolar;
