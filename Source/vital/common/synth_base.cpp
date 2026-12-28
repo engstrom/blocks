@@ -918,6 +918,7 @@ std::shared_ptr<model::Block> SynthBase::addBlock(std::string type, Index index,
 std::shared_ptr<model::Module> SynthBase::addModulator(std::string type, int number, int colour_id) {
   const ScopedLock lock(getCriticalSection());
   auto modulator = module_manager_.addModulator(type, number, colour_id);
+  if (!modulator) return nullptr;
   getVoiceHandler()->addModulator(modulator);
   return modulator;
 }

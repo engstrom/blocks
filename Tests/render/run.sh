@@ -56,6 +56,7 @@ if [ "$mode" != "--bless" ]; then
   "$renderer" add-remove-check "$root/Assets/phritz a kick.blocks" || failed=1
   "$renderer" modulation-check || failed=1
   "$renderer" paste-check || failed=1
+  "$renderer" limit-check || failed=1
   "$renderer" edit-check || failed=1
 
   for reference in "$golden"/*.flac; do
