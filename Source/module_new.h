@@ -42,11 +42,13 @@ public:
     parameter_map_[parameter.name]->value  = parameter.default_value;
   }
 
-  virtual void reset() {
+  void setToDefaults() {
     for (auto parameter : parameters_) {
       parameter->set(parameter->default_value);
     }
   }
+
+  virtual void reset() { setToDefaults(); }
 };
 
 class Block: public Module {

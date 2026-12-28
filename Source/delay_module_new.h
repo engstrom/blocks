@@ -6,7 +6,7 @@ namespace model {
 class DelayModule: public Block {
 public:
   DelayModule(int number): Block("delay", number) {
-    add({ .name = "mix" });
+    add({ .name = "mix", .default_value = 0.5f });
     add({ .name = "cutoff", .min = 8.0f, .max = 136.0f, .default_value = 60.0f });
     add({ .name = "style", .max = 3.0f, .value_scale = ValueScale::kIndexed, .string_lookup = strings::kDelayStyleNames, .modulatable = false });
     add({ .name = "feedback", .min = -1.0f, .default_value = 0.5f });
@@ -14,8 +14,8 @@ public:
     add({ .name = "tempo", .max = 12.0f, .default_value = 9.0f, .value_scale = ValueScale::kIndexed, .string_lookup = strings::kSyncedFrequencyNames });
     add({ .name = "sync 2", .max = 3.0f, .default_value = 1.0f, .value_scale = ValueScale::kIndexed, .string_lookup = strings::kFrequencySyncNames, .modulatable = false });
     add({ .name = "tempo 2", .max = 12.0f, .default_value = 9.0f, .value_scale = ValueScale::kIndexed, .string_lookup = strings::kSyncedFrequencyNames });
-    add({ .name = "frequency", .min = -2.0f, .max = 9.0f, .default_value = 2.0f, .value_scale = ValueScale::kExponential, .display_invert = true, .decimal_places = 3, .hidden = true });
-    add({ .name = "frequency 2", .min = -2.0f, .max = 9.0f, .default_value = 2.0f, .value_scale = ValueScale::kExponential, .display_invert = true, .decimal_places = 3, .hidden = true });
+    add({ .name = "frequency", .min = -2.0f, .max = 9.0f, .default_value = 1.4f, .value_scale = ValueScale::kExponential, .display_invert = true, .decimal_places = 3, .hidden = true });
+    add({ .name = "frequency 2", .min = -2.0f, .max = 9.0f, .default_value = 1.4f, .value_scale = ValueScale::kExponential, .display_invert = true, .decimal_places = 3, .hidden = true });
   }
 
   std::string getParameterName(int index) override {
