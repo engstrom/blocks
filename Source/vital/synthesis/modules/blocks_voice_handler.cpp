@@ -286,6 +286,14 @@ void BlocksVoiceHandler::connectAllDefaultEnvs() {
 }
 
 void BlocksVoiceHandler::prepareDestroy() {
+  // Removing a processor looks through everything that feeds it, which can include a modulation already deleted here if
+  // one modulates another's amount.
+  for (int i = 0; i < vital::kMaxModulationConnections; ++i) {
+    ModulationConnectionProcessor* processor = modulation_bank_.atIndex(i)->modulation_processor;
+    for (int input = 0; input < processor->numInputs(); ++input)
+      processor->unplugIndex(input);
+  }
+
   for (int i = 0; i < vital::kMaxModulationConnections; ++i) {
     ModulationConnectionProcessor* processor = modulation_bank_.atIndex(i)->modulation_processor;
     removeProcessor(processor);
