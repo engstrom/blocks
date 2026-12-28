@@ -7,6 +7,7 @@
 #include "model/ModelConstants.h"
 #include "model/PresetCoder.h"
 #include "util/json.hpp"
+#include <algorithm>
 #include <iostream>
 #include <iterator>
 #include <vector>
@@ -261,6 +262,74 @@ std::string loadMisplaced() {
   return player.finite ? "" : "non-finite samples";
 }
 
+// Loads a preset with modulations of a block, of the amount of that modulation and of a column, in the order they were made
+// and in reverse, and with one of a block that isn't there and one of that one's amount.
+std::string loadModulations(bool reverse) {
+  nlohmann::json preset;
+  {
+    Player player({}, 44100.0);
+    auto& plugin = player.plugin;
+    if (!plugin.editorAddedBlock2("osc", { 0, 0 })) return "couldn't add a block";
+    for (int i = 0; i < 2; i++)
+      if (!plugin.editorAddedModulator2("lfo")) return "couldn't add a modulator";
+    plugin.editorConnectedModulation(0, "osc 1", "transpose");
+    juce::MemoryBlock state;
+    plugin.getStateInformation(state);
+    preset = nlohmann::json::parse(state.toString().toStdString());
+  }
+  if (preset["modulations"].size() != 1) return "couldn't connect a modulation";
+
+  const auto modulation = preset["modulations"].back();
+  auto number = [&](int made) { return reverse ? 6 - made : made; };
+  auto name = [&](int made) { return "modulation " + std::to_string(number(made)); };
+  const std::vector<std::pair<std::string, std::string>> targets { { "osc 1", "transpose" }, { name(1), "amount" }, { "column control 1", "level" }, { "osc 2", "transpose" }, { name(4), "amount" } };
+  std::vector<nlohmann::json> modulations;
+  for (int i = 0; i < (int)targets.size(); i++) {
+    auto made = modulation;
+    made["source"] = i == 1 ? "lfo 2" : "lfo 1";
+    made["target"] = targets[i].first;
+    made["parameter"] = targets[i].second;
+    made["number"] = number(i + 1);
+    modulations.push_back(made);
+  }
+  if (reverse) std::reverse(modulations.begin(), modulations.end());
+  preset["modulations"] = modulations;
+
+  Player player(preset.dump(), 44100.0);
+  std::vector<std::string> loaded;
+  for (auto& connection : player.plugin.getModulations()) loaded.push_back(connection->target->name);
+  std::vector<std::string> expected { targets[0].first, targets[1].first, targets[2].first };
+  if (reverse) std::reverse(expected.begin(), expected.end());
+  if (loaded != expected) {
+    std::string list;
+    for (auto& target : loaded) list += " [" + target + "]";
+    return "loaded modulations of" + list;
+  }
+  if (silent(player)) return "silent";
+  return player.finite ? "" : "non-finite samples";
+}
+
+// Loads a preset with settings for columns that aren't there, with the editor open.
+std::string loadMisplacedColumns() {
+  Player player({}, 44100.0);
+  auto& plugin = player.plugin;
+  if (!plugin.editorAddedBlock2("osc", { 0, 0 })) return "couldn't add a block";
+  std::unique_ptr<juce::AudioProcessorEditor> editor(plugin.createEditorIfNeeded());
+  juce::MemoryBlock saved;
+  plugin.getStateInformation(saved);
+  auto preset = nlohmann::json::parse(saved.toString().toStdString());
+  auto column = preset["column controls"].back();
+  for (int number : { 0, model::columns + 1, 500 }) {
+    column["name"] = "column control " + std::to_string(number);
+    preset["column controls"].push_back(column);
+  }
+  const auto state = preset.dump();
+  plugin.setStateInformation(state.data(), (int)state.size());
+  dynamic_cast<PluginEditor&>(*editor).mainComponent.loadState(*PresetCoder().decode(state));
+  if (silent(player)) return "silent";
+  return player.finite ? "" : "non-finite samples";
+}
+
 }
 
 int limitCheck() {
@@ -271,10 +340,16 @@ int limitCheck() {
     std::cout << "limit-check: FAIL, " << type << ": " << error << std::endl;
     failed = 1;
   }
-  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced } }) {
+  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns } }) {
     const auto error = check();
     if (error.empty()) continue;
     std::cout << "limit-check: FAIL, " << name << ": " << error << std::endl;
+    failed = 1;
+  }
+  for (bool reverse : { false, true }) {
+    const auto error = loadModulations(reverse);
+    if (error.empty()) continue;
+    std::cout << "limit-check: FAIL, loading modulations of all kinds" << (reverse ? ", in reverse" : "") << ": " << error << std::endl;
     failed = 1;
   }
   auto check_loading = [&](const std::string& type, bool blocks) {

@@ -21,6 +21,9 @@
 #include "vital/common/load_save.h"
 #include "vital/synthesis/modules/blocks_voice_handler.h"
 #include "playground.h"
+#include <algorithm>
+#include <map>
+#include <set>
 
 PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)), SynthGuiInterface(this, false) {
 
@@ -513,12 +516,25 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
       modulator->parameter_map_[key]->set(val);
   }
 
-  for (auto presetConnection : preset.connections_) {
-    auto modulator = loaded_modules.find(presetConnection.source);
-    auto target = loaded_modules.find(presetConnection.target);
-    if (modulator == loaded_modules.end() || target == loaded_modules.end()) continue;
+  // Leaves out modulations of what isn't loaded, then those of their amounts, and so on.
+  auto& connections = preset.connections_;
+  for (size_t before = connections.size() + 1; connections.size() < before;) {
+    before = connections.size();
+    std::set<std::string> names;
+    for (auto const& [name, module] : loaded_modules) names.insert(name);
+    for (auto const& connection : connections) names.insert(ID { "modulation", connection.number }.getName());
+    auto missing = [&](auto const& connection) { return !loaded_modules.count(connection.source) || !names.count(connection.target); };
+    connections.erase(std::remove_if(connections.begin(), connections.end(), missing), connections.end());
+  }
 
-    auto model = synth_->getModuleManager().addConnection(modulator->second, target->second, presetConnection.parameter, presetConnection.number);
+  for (auto presetConnection : connections) {
+    auto modulator = loaded_modules[presetConnection.source];
+    // A modulation can come before the one whose amount it changes. Loading them in another order would change their engine slots.
+    auto loaded = loaded_modules.find(presetConnection.target);
+    auto target = loaded != loaded_modules.end() ? loaded->second : getModuleManager().getModule(presetConnection.target);
+    if (!target) continue;
+
+    auto model = synth_->getModuleManager().addConnection(modulator, target, presetConnection.parameter, presetConnection.number);
     if (!model) continue;
     loaded_modules.emplace(ID { "modulation", presetConnection.number }.getName(), model);
 
@@ -531,6 +547,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
 
   for (auto column_control : preset.column_controls) {
     auto index = column_control.id.number - 1;
+    if (index < 0 || index >= model::columns) continue;
     for (auto const& [key, val] : column_control.parameters) {
       getModuleManager().pool.column_controls_[index]->parameter_map_[key]->set(val);
     }

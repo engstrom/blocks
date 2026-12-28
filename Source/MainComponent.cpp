@@ -742,6 +742,7 @@ void MainComponent::loadState(Preset preset) {
 
   for (auto column_control : preset.column_controls) {
     int index = column_control.id.number - 1;
+    if (index < 0 || index >= model::columns) continue;
     column_controls_.pan_sliders_[index]->juce_slider_.setValue(column_control.parameters["pan"]);
     column_controls_.level_sliders_[index]->juce_slider_.setValue(column_control.parameters["level"]);
   }
