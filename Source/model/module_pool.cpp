@@ -54,7 +54,7 @@ ModulePool::ModulePool() {
   modulators_.spawn({ "lfo" }, [](std::string type, int number) { return std::make_shared<model::LFOModule>(number); });
   modulators_.spawn({ "envelope" }, [](std::string type, int number) { return std::make_shared<model::ADSRModule>(number); });
   modulators_.spawn({ "random" }, [](std::string type, int number) { return std::make_shared<model::RandModel>(number); });
-  connections_.spawn({ "modulation" }, [](std::string type, int number) { return std::make_shared<model::Connection>(number); }, 40);
+  connections_.spawn({ "modulation" }, [](std::string type, int number) { return std::make_shared<model::Connection>(number); }, MAX_MODULATIONS);
 
   // for (int i = 1; i <= 40; i++) connections.push_back(std::make_shared<Connection>(i));
   for (int i = 1; i <= Constants::columns; i++) column_controls_.push_back(std::make_shared<ColumnControl>(i));
