@@ -39,7 +39,8 @@ int check(const char* type, const std::function<std::shared_ptr<model::Module>()
 
   for (int i = 0; i < 2 * model::MAX_MODULES_PER_TYPE; i++) {
     // Changed as a player would, so that the next one only matches if removing or adding sets the controls again.
-    for (auto& parameter : module->parameters_) parameter->set(parameter->max);
+    for (auto& [name, parameter] : module->parameter_map_)
+      parameter->set(first.at(name) == parameter->max ? parameter->min : parameter->max);
     remove();
     module = add();
     if (!module) return fail("couldn't add another after removing one");
