@@ -87,6 +87,7 @@ void BlocksVoiceHandler::addModulator(std::shared_ptr<model::Module> modulator) 
   SynthModule* processor = processor_pool_[type][0];
   processor_pool_[type].erase(processor_pool_[type].begin());
   processor->setModule(modulator);
+  modulator->setToDefaults();
   active_modulators_.push_back(processor);
   active_modulators_map_[modulator->name] = processor;
   active_processor_map_[modulator->name] = processor;
@@ -417,6 +418,8 @@ void BlocksVoiceHandler::addBlock(std::shared_ptr<model::Block> block, const juc
     // Before anything can throw, because undoing the add resets the block, which sets its controls.
     for (auto& [name, parameter] : block->parameter_map_)
       parameter->value_processor = processor->control_map_[name];
+    // The engine has defaults of its own, which don't all match the block's.
+    block->setToDefaults();
     voice_effects = getVoiceEffects(processor);
     pool.erase(pool.begin());
   }
