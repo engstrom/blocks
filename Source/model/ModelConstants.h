@@ -25,4 +25,5 @@ static const StringArray block_popup_column_one { "osc", "noise", "filter", "dri
 static const StringArray block_popup_column_two { "reverb", "delay", "chorus", "phaser" };
 
 constexpr int MAX_MODULES_PER_TYPE = 8;
+constexpr int MAX_MODULATIONS = 40;
 }

@@ -445,6 +445,8 @@ void PluginProcessor::editorConnectedModulation(int modulatorIndex, std::string 
 
 void PluginProcessor::editorDisconnectedModulation(ID source_id, std::string target_name, std::string parameter) { // remove modulator index and add source id
   auto connection = synth_->getModuleManager().getConnection(source_id, target_name, parameter);
+  // The editor also asks for this when the modulation couldn't be connected.
+  if (!connection) return;
   disconnect(connection);
 }
 
@@ -503,6 +505,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
 
     auto target = synth_->getModuleManager().getModule(presetConnection.target);
     auto model = synth_->getModuleManager().addConnection(modulator, target, presetConnection.parameter, presetConnection.number);
+    if (!model) continue;
 
     model->parameter_map_["amount"]->value = presetConnection.amount;
     model->parameter_map_["bipolar"]->value = presetConnection.bipolar;
@@ -828,6 +831,7 @@ std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(
       auto modulator = synth_->getModuleManager().getModule(connection->source->name);
       auto target = synth_->getModuleManager().getModule(new_block->name);
       auto model = synth_->getModuleManager().addConnection(modulator, target, connection->parameter_name_);
+      if (!model) break;
       // Only the values, because it has no engine modulation to set until it's connected.
       model->parameter_map_["amount"]->value = connection->parameter_map_["amount"]->value;
       model->parameter_map_["bipolar"]->value = connection->parameter_map_["bipolar"]->value;
