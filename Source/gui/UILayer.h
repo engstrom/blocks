@@ -48,6 +48,7 @@ public:
   void resized() override;
   void setConnections(std::vector<std::shared_ptr<model::Connection>> connections);
   void setModulators(std::vector<std::shared_ptr<model::Module>> modulators);
+  void deleteRows();
   void componentMovedOrResized(bool wasMoved, bool wasResized) override {};
   void componentPeerChanged() override {};
   void componentVisibilityChanged() override {};

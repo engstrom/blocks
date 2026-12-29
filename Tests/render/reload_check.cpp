@@ -1,11 +1,13 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
-// editor shows the blocks of the last one and no others. Also loads one while a knob is being turned.
+// editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob or a row of a list.
 
 #include "reload_check.h"
 #include "player.h"
 #include "PluginEditor.h"
-#include "model/PresetCoder.h"
+#include "gui/ModulatorComponent.h"
+#include "gui/ConnectionComponent.h"
 #include <algorithm>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <utility>
@@ -18,24 +20,26 @@ struct Placed {
   Index index;
 };
 
+std::string getState(PluginProcessor& plugin) {
+  juce::MemoryBlock state;
+  plugin.getStateInformation(state);
+  return state.toString().toStdString();
+}
+
 std::string makeState(const std::vector<Placed>& blocks) {
   Player player({}, 44100.0);
   for (auto& [type, index] : blocks)
     if (!player.plugin.editorAddedBlock2(type, index)) return {};
-  juce::MemoryBlock state;
-  player.plugin.getStateInformation(state);
-  return state.toString().toStdString();
+  return getState(player.plugin);
 }
 
-std::string makeModulatedState() {
+std::string makeModulatedState(const std::string& target, const std::string& parameter) {
   Player player({}, 44100.0);
   player.plugin.editorAddedBlock2("osc", { 0, 0 });
   player.plugin.editorAddedModulator2("lfo");
   player.plugin.editorAddedModulator2("envelope");
-  player.plugin.editorConnectedModulation(0, "osc 1", "level");
-  juce::MemoryBlock state;
-  player.plugin.getStateInformation(state);
-  return state.toString().toStdString();
+  player.plugin.editorConnectedModulation(0, target, parameter);
+  return getState(player.plugin);
 }
 
 using Positions = std::vector<std::pair<int, int>>;
@@ -59,9 +63,8 @@ T* findComponent(juce::Component& component, Matches matches) {
   return nullptr;
 }
 
-juce::MouseEvent makeMouseEvent(juce::Component& component) {
+juce::MouseEvent makeMouseEvent(juce::Component& component, juce::Point<float> position = { 1.0f, 1.0f }) {
   const auto now = juce::Time::getCurrentTime();
-  const juce::Point<float> position(1.0f, 1.0f);
   return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), position, juce::ModifierKeys::leftButtonModifier,
     juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &component, &component, now, position, now, 1, false);
 }
@@ -76,6 +79,21 @@ BlocksSlider* findKnob(juce::Component& editor, const std::string& type, const s
   return findComponent<BlocksSlider>(editor, [&](auto& slider) { return slider.module_id_.type == type && slider.parameter_name_ == parameter; });
 }
 
+// What the mouse holds while it drags a modulator.
+juce::Component* findHandle(juce::Component& editor, const std::string& type) {
+  auto row = findComponent<ModulatorComponent>(editor, [&](auto& modulator) { return modulator.model_id_.type == type; });
+  if (!row) return nullptr;
+  return findComponent<juce::Component>(*row, [](auto& component) { return component.getName() == ModulatorComponent::dragComponentIdentifier; });
+}
+
+// The row listens to its handle's mouse events.
+ModulatorComponent& getRow(juce::Component& handle) { return *handle.findParentComponentOfClass<ModulatorComponent>(); }
+
+void dragOver(juce::Component& handle, juce::Component& target) {
+  const auto position = handle.getLocalPoint(&target, target.getLocalBounds().getCentre());
+  getRow(handle).mouseDrag(makeMouseEvent(handle, position.toFloat()));
+}
+
 struct GestureListener: BlocksSlider::Listener {
   void sliderAdjusted(BlocksSlider*, float) override {}
   void sliderGestureChanged(BlocksSlider*, bool started) override { is_held = started; }
@@ -86,6 +104,9 @@ void turn(BlocksSlider& slider) {
   auto& knob = slider.juce_slider_;
   knob.setValue(knob.getValue() == knob.getMinimum() ? knob.getMaximum() : knob.getMinimum(), juce::sendNotificationSync);
 }
+
+// The plugin does this from the message loop, which doesn't run here. It inherits AsyncUpdater privately, which only a C cast ignores.
+void reloadEditor(PluginProcessor& plugin) { ((juce::AsyncUpdater&)plugin).handleUpdateNowIfNeeded(); }
 
 // Returns what went wrong.
 std::string compare(PluginProcessor& plugin, const juce::Component& editor) {
@@ -112,10 +133,9 @@ int reloadCheck() {
   }
 
   int failed = 0;
-  auto load = [](PluginProcessor& plugin, juce::AudioProcessorEditor& editor, const std::string& state) {
+  auto load = [](PluginProcessor& plugin, const std::string& state) {
     plugin.setStateInformation(state.data(), (int)state.size());
-    // The plugin does this from the message loop, which doesn't run here.
-    dynamic_cast<PluginEditor&>(editor).mainComponent.loadState(*PresetCoder().decode(state));
+    reloadEditor(plugin);
   };
   auto check = [&](const std::string& when, const std::string& error) {
     if (error.empty()) return;
@@ -128,20 +148,21 @@ int reloadCheck() {
   std::unique_ptr<juce::AudioProcessorEditor> editor(plugin.createEditorIfNeeded());
   check("opening the editor", compare(plugin, *editor));
   for (int i = 0; i < (int)std::size(states); i++) {
-    load(plugin, *editor, states[i]);
+    load(plugin, states[i]);
     check("loading state " + std::to_string(i + 1), compare(plugin, *editor));
   }
 
   // The mouse keeps hold of a knob during a load, so the knob can still change afterwards, even if what it belongs to is gone.
   auto turnDuringLoad = [&](const std::string& from, const std::string& to, const std::string& type, const std::string& parameter) {
     const std::string when = "turning the " + type + "'s " + parameter + " knob during a load";
-    load(plugin, *editor, from);
+    load(plugin, from);
     auto osc = findComponent<BlockComponent>(*editor, [](auto& block) { return block.index.column == 0 && block.index.row == 0; });
     if (osc) click(*osc);
     juce::Component::SafePointer<BlocksSlider> knob = findKnob(*editor, type, parameter);
     if (!knob) return check(when, "the editor doesn't have the knob");
-    load(plugin, *editor, to);
-    if (!knob) return check(when, "the load deleted the knob");
+    load(plugin, to);
+    // A load deletes the rows of the lists along with their knobs, and then the mouse holds nothing.
+    if (!knob) return check(when, compare(plugin, *editor));
     const auto module = plugin.getModuleManager().getModule(knob->module_id_);
     const float before = module->getParameter(parameter)->value;
     turn(*knob);
@@ -150,7 +171,7 @@ int reloadCheck() {
       check(when, "it changed what the load removed");
   };
 
-  const auto modulated = makeModulatedState();
+  const auto modulated = makeModulatedState("osc 1", "level");
   turnDuringLoad(states[0], states[0], "osc", "wave");
   turnDuringLoad(states[0], states[2], "osc", "wave");
   turnDuringLoad(modulated, states[2], "lfo", "wave");
@@ -158,19 +179,93 @@ int reloadCheck() {
   turnDuringLoad(modulated, states[2], "modulation", "amount");
 
   // The new state's modulator takes the row of the one whose knob is held, which gets new knobs.
-  load(plugin, *editor, modulated);
+  load(plugin, modulated);
   if (juce::Component::SafePointer<BlocksSlider> held = findKnob(*editor, "lfo", "wave")) {
     GestureListener gesture;
     held->addListener(&gesture);
     held->juce_slider_.mouseDown(makeMouseEvent(held->juce_slider_));
     if (!gesture.is_held) check("holding the lfo's wave knob", "its listeners weren't told");
-    load(plugin, *editor, modulated);
+    load(plugin, modulated);
     if (held) check("holding the lfo's wave knob during a load", "the load kept the knob");
     if (gesture.is_held) check("holding the lfo's wave knob during a load", "its listeners weren't told that it was let go");
   } else {
     check("holding the lfo's wave knob", "the editor doesn't have the knob");
   }
-  load(plugin, *editor, states[2]);
+  load(plugin, states[2]);
+
+  // Also lets go before the editor has caught up with the synth, because a host's load only queues that.
+  using Action = std::function<void(juce::Component&)>;
+  auto holdDuringLoad = [&](const std::string& what, const std::string& to, const std::function<juce::Component*()>& find, const Action& press, const Action& release) {
+    for (bool editor_is_reloaded : { false, true }) {
+      const std::string when = what + (editor_is_reloaded ? " after a load" : " before the editor shows a load");
+      load(plugin, modulated);
+      juce::Component::SafePointer<juce::Component> held = find();
+      if (!held) return check(when, "the editor doesn't have it");
+      press(*held);
+      plugin.setStateInformation(to.data(), (int)to.size());
+      const auto loaded = getState(plugin);
+      if (editor_is_reloaded) reloadEditor(plugin);
+      if (held) release(*held);
+      reloadEditor(plugin);
+      check(when, compare(plugin, *editor));
+      if (getState(plugin) != loaded) check(when, "it changed the state that was loaded");
+      if (findComponent<Cursor>(*editor, [](auto& cursor) { return cursor.isVisible(); })) check(when, "the editor still shows a drag");
+    }
+  };
+
+  auto find_level = [&]() -> juce::Component& { return findKnob(*editor, "column control", "level")->juce_slider_; };
+  auto find_tempo = [&]() -> juce::Component& { return findKnob(*editor, "lfo", "tempo")->juce_slider_; };
+  auto find_connection = [&] { return findComponent<ConnectionComponent>(*editor, [](auto& row) { return row.row == 0; }); };
+  const Action mouse_down = [](auto& component) { component.mouseDown(makeMouseEvent(component)); };
+  const Action mouse_up = [](auto& component) { component.mouseUp(makeMouseEvent(component)); };
+  const Action start_drag = [](auto& handle) { getRow(handle).mouseDown(makeMouseEvent(handle)); };
+  const Action end_drag = [](auto& handle) { getRow(handle).mouseUp(makeMouseEvent(handle)); };
+  const auto find_lfo = [&] { return findHandle(*editor, "lfo"); };
+  const auto find_envelope = [&] { return findHandle(*editor, "envelope"); };
+  const auto level_modulated = makeModulatedState("column control 1", "level");
+
+  // First without a load, since a press that does nothing would pass everything below.
+  load(plugin, modulated);
+  if (auto handle = find_envelope()) {
+    start_drag(*handle);
+    dragOver(*handle, find_level());
+    end_drag(*handle);
+  }
+  if (plugin.getModulations().size() != 2) check("dragging a modulator onto a knob", "it didn't modulate the knob");
+
+  // The new state has as many rows as the old one, or a modulation that the drag also makes, or no rows.
+  for (auto& to : { modulated, level_modulated, states[2] }) {
+    holdDuringLoad("dragging a modulator onto a knob", to, find_envelope, start_drag, [&](auto& handle) {
+      dragOver(handle, find_level());
+      end_drag(handle);
+    });
+    holdDuringLoad("dragging a modulator off a knob", to, find_lfo, [&](auto& handle) {
+      start_drag(handle);
+      dragOver(handle, find_level());
+    }, [&](auto& handle) {
+      dragOver(handle, *editor);
+      end_drag(handle);
+    });
+    holdDuringLoad("dragging a modulator off a knob that the load deletes", to, find_envelope, [&](auto& handle) {
+      start_drag(handle);
+      dragOver(handle, find_tempo());
+    }, [&](auto& handle) {
+      dragOver(handle, find_level());
+      end_drag(handle);
+    });
+    holdDuringLoad("clicking a modulator's remove button", to, [&]() -> juce::Component* {
+      return findComponent<ExitButton>(*editor, [](auto& button) { return button.template findParentComponentOfClass<ModulatorComponent>()->row == 1; });
+    }, mouse_down, mouse_up);
+    holdDuringLoad("clicking a modulation's remove button", to, [&]() -> juce::Component* {
+      auto row = find_connection();
+      return row ? &row->exit_button_ : nullptr;
+    }, mouse_down, mouse_up);
+    holdDuringLoad("clicking a modulation's bipolar button", to, [&]() -> juce::Component* {
+      auto row = find_connection();
+      return row ? &row->bipolarButton : nullptr;
+    }, mouse_down, mouse_up);
+  }
+  load(plugin, states[2]);
 
   // The next modulation made is the one that the knob belonged to.
   plugin.editorAddedBlock2("osc", { 0, 0 });
