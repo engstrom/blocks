@@ -59,11 +59,15 @@ T* findComponent(juce::Component& component, Matches matches) {
   return nullptr;
 }
 
-void click(juce::Component& component) {
+juce::MouseEvent makeMouseEvent(juce::Component& component) {
   const auto now = juce::Time::getCurrentTime();
   const juce::Point<float> position(1.0f, 1.0f);
-  const juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(), position, juce::ModifierKeys::leftButtonModifier,
+  return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), position, juce::ModifierKeys::leftButtonModifier,
     juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &component, &component, now, position, now, 1, false);
+}
+
+void click(juce::Component& component) {
+  const auto event = makeMouseEvent(component);
   component.mouseDown(event);
   component.mouseUp(event);
 }
@@ -71,6 +75,12 @@ void click(juce::Component& component) {
 BlocksSlider* findKnob(juce::Component& editor, const std::string& type, const std::string& parameter) {
   return findComponent<BlocksSlider>(editor, [&](auto& slider) { return slider.module_id_.type == type && slider.parameter_name_ == parameter; });
 }
+
+struct GestureListener: BlocksSlider::Listener {
+  void sliderAdjusted(BlocksSlider*, float) override {}
+  void sliderGestureChanged(BlocksSlider*, bool started) override { is_held = started; }
+  bool is_held = false;
+};
 
 void turn(BlocksSlider& slider) {
   auto& knob = slider.juce_slider_;
@@ -132,8 +142,12 @@ int reloadCheck() {
     if (!knob) return check(when, "the editor doesn't have the knob");
     load(plugin, *editor, to);
     if (!knob) return check(when, "the load deleted the knob");
+    const auto module = plugin.getModuleManager().getModule(knob->module_id_);
+    const float before = module->getParameter(parameter)->value;
     turn(*knob);
     check(when, compare(plugin, *editor));
+    if (!plugin.getModuleManager().isInUse(module) && module->getParameter(parameter)->value != before)
+      check(when, "it changed what the load removed");
   };
 
   const auto modulated = makeModulatedState();
@@ -142,6 +156,21 @@ int reloadCheck() {
   turnDuringLoad(modulated, states[2], "lfo", "wave");
   turnDuringLoad(modulated, states[2], "envelope", "attack");
   turnDuringLoad(modulated, states[2], "modulation", "amount");
+
+  // The new state's modulator takes the row of the one whose knob is held, which gets new knobs.
+  load(plugin, *editor, modulated);
+  if (juce::Component::SafePointer<BlocksSlider> held = findKnob(*editor, "lfo", "wave")) {
+    GestureListener gesture;
+    held->addListener(&gesture);
+    held->juce_slider_.mouseDown(makeMouseEvent(held->juce_slider_));
+    if (!gesture.is_held) check("holding the lfo's wave knob", "its listeners weren't told");
+    load(plugin, *editor, modulated);
+    if (held) check("holding the lfo's wave knob during a load", "the load kept the knob");
+    if (gesture.is_held) check("holding the lfo's wave knob during a load", "its listeners weren't told that it was let go");
+  } else {
+    check("holding the lfo's wave knob", "the editor doesn't have the knob");
+  }
+  load(plugin, *editor, states[2]);
 
   // The next modulation made is the one that the knob belonged to.
   plugin.editorAddedBlock2("osc", { 0, 0 });

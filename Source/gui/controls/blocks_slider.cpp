@@ -3,6 +3,9 @@
 #include "gui/ThemeManager.h"
 
 BlocksSlider::~BlocksSlider() {
+  // A load can replace a slider that the mouse holds. JUCE would end the drag later, when listeners_ is gone, or not at all.
+  juce_slider_.removeListener(this);
+  if (is_dragging_) sliderDragEnded(&juce_slider_);
   juce_slider_.setLookAndFeel(nullptr);
   ThemeManager::shared()->removeListener(this);
 }
@@ -36,11 +39,13 @@ void BlocksSlider::sliderValueChanged(Slider* slider) {
 }
 
 void BlocksSlider::sliderDragStarted(Slider* slider) {
+  is_dragging_ = true;
   for (auto listener : listeners_)
     if (listener) listener->sliderGestureChanged(this, true);
 }
 
 void BlocksSlider::sliderDragEnded(Slider* slider) {
+  is_dragging_ = false;
   for (auto listener : listeners_)
     if (listener) listener->sliderGestureChanged(this, false);
 }
