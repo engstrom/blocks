@@ -172,10 +172,7 @@ void MainComponent::setupListeners() {
   };
 
   ui_layer_.preset_button_.on_arrow_click_ = [this](bool right) {
-    if (auto preset = delegate->editorNavigatedPreset(right)) {
-      clear();
-      loadState(*preset);
-    }
+    if (auto preset = delegate->editorNavigatedPreset(right)) loadState(*preset);
   };
 
   ui_layer_.saveButton.on_click_ = [this]() {
@@ -732,6 +729,8 @@ void MainComponent::sliderValueChanged(Slider* slider) {
 // void MainComponent::sliderValueChanged
 
 void MainComponent::loadState(Preset preset) {
+  clear();
+
   // Not the preset's list, since the synth leaves out blocks that don't fit.
   for (auto block : delegate->getBlocks()) spawnBlockComponent(block);
 
@@ -917,7 +916,6 @@ void MainComponent::presetButtonClicked() {
 }
 
 void MainComponent::loadPreset(int index) {
-  clear();
   auto preset = delegate->editorChangedPreset(index);
   loadState(preset);
   dark_background_.setVisible(false);
