@@ -159,7 +159,8 @@ vital::modulation_change SynthBase::createModulationChange(vital::ModulationConn
 
   change.source = source->output();
 
-  if (connection->parameter_name.find("amount") != std::string::npos) { // this hack allows for the modulation of the amount of a modulation
+  // The voice handler has the amounts of all modulations. The reverb also has an amount, of its own.
+  if (connection->destination_name.rfind("modulation ", 0) == 0) {
     connection->parameter_name = connection->destination_name + " amount";
     target_processor = getVoiceHandler();
   }
