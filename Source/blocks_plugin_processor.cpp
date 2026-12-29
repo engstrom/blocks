@@ -538,6 +538,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   }
 
   for (auto presetConnection : connections) {
+    const juce::ScopedLock lock(getCriticalSection());
     auto modulator = loaded_modules[presetConnection.source];
     // A modulation can come before the one whose amount it changes. Loading them in another order would change their engine slots.
     auto loaded = loaded_modules.find(presetConnection.target);
@@ -887,5 +888,9 @@ void PluginProcessor::editorStartedAdjustingParameter(ID& id, std::string& param
 }
 
 void PluginProcessor::editorAdjustedParameter(ID& id, std::string& parameter_name, float value) {
-  synth_->getModuleManager().getModule(id)->getParameter(parameter_name)->set(value);
+  const juce::ScopedLock lock(getCriticalSection());
+  auto module = getModuleManager().getModule(id);
+  // The mouse keeps hold of a knob whose module a load removed. The module still exists, and would keep the value for its next use.
+  if (!getModuleManager().isInUse(module)) return;
+  module->getParameter(parameter_name)->set(value);
 }

@@ -61,6 +61,7 @@ private:
   DrawablePath modulation_indication_highlight_;
   DrawablePath modulation_selection_highlight_;
   bool is_mouse_inside_ = false;
+  bool is_dragging_ = false;
 
   void mouseEnter(const MouseEvent& event) override;
   void mouseExit(const MouseEvent& event) override;
