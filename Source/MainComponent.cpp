@@ -740,7 +740,9 @@ void MainComponent::loadState(Preset preset) {
   //   spawnTabComponent(tab);
   // }
 
-  for (auto column_control : preset.column_controls) {
+  // Also not the preset's, which can lack some. Setting a slider sets the synth too, so it would replace the synth's default.
+  const auto state = delegate->getStateRepresentation();
+  for (auto column_control : state.column_controls) {
     int index = column_control.id.number - 1;
     if (index < 0 || index >= model::columns) continue;
     column_controls_.pan_sliders_[index]->juce_slider_.setValue(column_control.parameters["pan"]);
