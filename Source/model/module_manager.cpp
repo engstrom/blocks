@@ -6,7 +6,8 @@ ModuleManager::~ModuleManager() {
 }
 
 std::shared_ptr<model::Block> ModuleManager::addBlock(std::string code, Index index, int number) {
-  if (index.row >= model::rows || index.column >= model::columns || slotTaken(index)) return nullptr;
+  const bool on_grid = index.row >= 0 && index.row < model::rows && index.column >= 0 && index.column < model::columns;
+  if (!on_grid || slotTaken(index)) return nullptr;
   auto block = pool.dequeueBlock(code, number);
   if (block == nullptr) return nullptr;
   block->index = index;

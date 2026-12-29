@@ -113,6 +113,7 @@ public:
   void editorAdjustedParameter(ID& id, std::string& parameter_name, float value) override;
 
   std::shared_ptr<model::Block> getBlock2(Index index) override;
+  std::vector<std::shared_ptr<model::Block>> getBlocks() override;
   // std::shared_ptr<Tab> getTab(int column) override;
   std::shared_ptr<model::Block> editorAddedBlock2(std::string code, Index index) override;
   std::shared_ptr<model::Module> editorAddedModulator2(std::string code) override;

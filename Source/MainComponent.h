@@ -230,6 +230,7 @@ struct MainComponent::Delegate {
   virtual std::shared_ptr<model::Module> getModulator2(int index) = 0;
   virtual std::shared_ptr<model::Module> editorAddedModulator2(std::string code) = 0;
   virtual std::shared_ptr<model::Block> getBlock2(Index index) = 0;
+  virtual std::vector<std::shared_ptr<model::Block>> getBlocks() = 0;
   virtual std::shared_ptr<model::Block> editorAddedBlock2(std::string code, Index index) = 0;
   virtual Array<int> editorRequestsActiveColumns() = 0;
   virtual std::vector<std::shared_ptr<model::Module>> getModulators2() = 0;

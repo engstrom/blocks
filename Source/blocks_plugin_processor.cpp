@@ -21,6 +21,9 @@
 #include "vital/common/load_save.h"
 #include "vital/synthesis/modules/blocks_voice_handler.h"
 #include "playground.h"
+#include <algorithm>
+#include <map>
+#include <set>
 
 PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)), SynthGuiInterface(this, false) {
 
@@ -417,6 +420,10 @@ std::shared_ptr<model::Block> PluginProcessor::getBlock2(Index index) {
   return (index.row == -1 || index.column == -1) ? nullptr : synth_->getModuleManager().getBlock(index);
 }
 
+std::vector<std::shared_ptr<model::Block>> PluginProcessor::getBlocks() {
+  return getModuleManager().getBlocks();
+}
+
 // #pragma warning(default:4716)
 // std::shared_ptr<Tab> PluginProcessor::getTab(int column) {
   // return moduleManager.getTab(column);
@@ -480,9 +487,15 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   //     tab->parameterMap[key]->audioParameter->setValue(val);
   // }
 
+  // A module gets another number when the synth doesn't have the preset's, so modulations look theirs up by the preset's name.
+  std::map<std::string, std::shared_ptr<model::Module>> loaded_modules;
+  for (auto column_control : getModuleManager().pool.column_controls_) loaded_modules.emplace(column_control->name, column_control);
+
   for (auto presetBlock : preset.blocks) {
     Index index = { presetBlock.index.first, presetBlock.index.second };
     auto block = addBlock(presetBlock.id.type, index, presetBlock.id.number);
+    if (!block) continue;
+    loaded_modules.emplace(presetBlock.id.getName(), block);
 
     for (auto const& [key, val] : presetBlock.parameters) {
       block->parameter_map_[key]->set(val);
@@ -496,16 +509,34 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
 
   for (auto presetModulator : preset.modulators) {
     auto modulator = addModulator(presetModulator.id.type, presetModulator.id.number, presetModulator.colour);
+    if (!modulator) continue;
+    loaded_modules.emplace(presetModulator.id.getName(), modulator);
+
     for (auto const& [key, val] : presetModulator.parameters)
       modulator->parameter_map_[key]->set(val);
   }
 
-  for (auto presetConnection : preset.connections_) {
-    auto modulator = synth_->getModuleManager().getModule(presetConnection.source);
+  // Leaves out modulations of what isn't loaded, then those of their amounts, and so on.
+  auto& connections = preset.connections_;
+  for (size_t before = connections.size() + 1; connections.size() < before;) {
+    before = connections.size();
+    std::set<std::string> names;
+    for (auto const& [name, module] : loaded_modules) names.insert(name);
+    for (auto const& connection : connections) names.insert(ID { "modulation", connection.number }.getName());
+    auto missing = [&](auto const& connection) { return !loaded_modules.count(connection.source) || !names.count(connection.target); };
+    connections.erase(std::remove_if(connections.begin(), connections.end(), missing), connections.end());
+  }
 
-    auto target = synth_->getModuleManager().getModule(presetConnection.target);
+  for (auto presetConnection : connections) {
+    auto modulator = loaded_modules[presetConnection.source];
+    // A modulation can come before the one whose amount it changes. Loading them in another order would change their engine slots.
+    auto loaded = loaded_modules.find(presetConnection.target);
+    auto target = loaded != loaded_modules.end() ? loaded->second : getModuleManager().getModule(presetConnection.target);
+    if (!target) continue;
+
     auto model = synth_->getModuleManager().addConnection(modulator, target, presetConnection.parameter, presetConnection.number);
     if (!model) continue;
+    loaded_modules.emplace(ID { "modulation", presetConnection.number }.getName(), model);
 
     model->parameter_map_["amount"]->value = presetConnection.amount;
     model->parameter_map_["bipolar"]->value = presetConnection.bipolar;
@@ -516,6 +547,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
 
   for (auto column_control : preset.column_controls) {
     auto index = column_control.id.number - 1;
+    if (index < 0 || index >= model::columns) continue;
     for (auto const& [key, val] : column_control.parameters) {
       getModuleManager().pool.column_controls_[index]->parameter_map_[key]->set(val);
     }
