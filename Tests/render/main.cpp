@@ -7,6 +7,7 @@
 //   blocks_render playhead-check <preset.blocks>
 //   blocks_render add-remove-check <preset.blocks>
 //   blocks_render modulation-check
+//   blocks_render modulatable-check
 //   blocks_render paste-check
 //   blocks_render limit-check
 //   blocks_render defaults-check
@@ -20,6 +21,7 @@
 #include "defaults_check.h"
 #include "edit_check.h"
 #include "limit_check.h"
+#include "modulatable_check.h"
 #include "modulation_check.h"
 #include "paste_check.h"
 #include <algorithm>
@@ -409,6 +411,12 @@ int main(int argc, char* argv[]) {
   if (args.size() == 1 && args[0] == "modulation-check")
     return modulationCheck();
 
+  if (args.size() == 1 && args[0] == "modulatable-check")
+    return modulatableCheck();
+
+  if (args.size() == 2 && args[0] == "modulatable-target")
+    return modulatableTarget(args[1].toStdString());
+
   if (args.size() == 1 && args[0] == "paste-check")
     return pasteCheck();
 
@@ -426,6 +434,6 @@ int main(int argc, char* argv[]) {
 
   std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
                "       blocks_render playhead-check <preset.blocks>\n       blocks_render add-remove-check <preset.blocks>\n"
-               "       blocks_render modulation-check\n       blocks_render paste-check\n       blocks_render limit-check\n       blocks_render defaults-check\n       blocks_render edit-check\n       blocks_render platform\n";
+               "       blocks_render modulation-check\n       blocks_render modulatable-check\n       blocks_render paste-check\n       blocks_render limit-check\n       blocks_render defaults-check\n       blocks_render edit-check\n       blocks_render platform\n";
   return 2;
 }
