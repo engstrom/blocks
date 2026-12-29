@@ -6,9 +6,12 @@
 #include "vital/synthesis/modules/blocks_voice_handler.h"
 #include "vital/synthesis/modules/modulation_connection_processor.h"
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -16,6 +19,7 @@ namespace {
 const char* const kBlocks[] = { "osc", "filter", "reverb", "delay", "drive", "chorus", "flanger", "phaser", "noise" };
 const char* const kModulators[] = { "lfo", "envelope", "random" };
 constexpr int kPlayedBlocks = 8;
+constexpr std::chrono::seconds kTimeout(120);
 const char* const kDone = "done";
 
 template<class List>
@@ -64,8 +68,14 @@ std::string modulate(Player& player, int modulator, model::Module& target, const
 
 }
 
-// Prints each knob before trying it, so that the last one printed is the one that crashed.
+// Prints each knob before trying it, so that the last one printed is the one that crashed or hung.
 int modulatableTarget(const std::string& type) {
+  // The parent can't stop this process while it's reading its output, so it has to stop itself if it hangs.
+  std::thread([] {
+    std::this_thread::sleep_for(kTimeout);
+    std::_Exit(1);
+  }).detach();
+
   Player player({}, 44100.0);
   auto& plugin = player.plugin;
   auto fail = [](const std::string& error) {
@@ -124,7 +134,7 @@ int modulatableCheck() {
       std::cout << "modulatable-check: FAIL, " << type << ": " << error << std::endl;
       failed = 1;
     };
-    // Each in its own process, so that a crash doesn't stop the rest.
+    // Each in its own process, so that a crash or a hang doesn't stop the rest.
     juce::ChildProcess child;
     if (!child.start(juce::StringArray { self.getFullPathName(), "modulatable-target", juce::String(type) })) {
       fail("couldn't start");
@@ -136,7 +146,7 @@ int modulatableCheck() {
     lines.removeEmptyStrings();
     for (auto& line : lines)
       if (line.startsWith("FAIL, ")) fail(line.fromFirstOccurrenceOf("FAIL, ", false, false));
-    if (!lines.contains(kDone)) fail("crashed, the output ends with:\n" + lines.joinIntoString("\n", juce::jmax(0, lines.size() - 40)));
+    if (!lines.contains(kDone)) fail("crashed or hung, the output ends with:\n" + lines.joinIntoString("\n", juce::jmax(0, lines.size() - 40)));
     else if (!finished || (child.getExitCode() != 0 && !output.contains("FAIL, "))) fail("exited with an error:\n" + output);
   }
   if (!failed) std::cout << "modulatable-check: ok\n";
