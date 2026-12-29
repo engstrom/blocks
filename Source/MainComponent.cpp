@@ -66,6 +66,8 @@ void MainComponent::inspectorGestureChanged(std::string parameter_name, bool sta
 }
 
 void MainComponent::changeModulePainter(int value) {
+  // A state can load while the knob is being dragged, which leaves no block selected.
+  if (!focused_grid_item_) return;
   auto cast_block = static_cast<BlockComponent*>(focused_grid_item_);
   cast_block->getPainter()->setWaveformType(BlockComponent::getWaveformType(value));
 }
