@@ -828,6 +828,15 @@ void SynthBase::ValueChangedCallback::messageCallback() {
   }
 }
 
+// The model's modulatable flag is about what the editor offers. The engine can also modulate some of what that leaves out, and
+// presets have such modulations.
+bool SynthBase::canModulate(const model::Module& target, const std::string& parameter_name) {
+  if (!target.parameter_map_.count(parameter_name)) return false;
+  auto& processors = getVoiceHandler()->active_processor_map_;
+  auto processor = processors.find(target.name);
+  return processor != processors.end() && processor->second->getMonoModulationDestination(parameter_name);
+}
+
 void SynthBase::connectModulationFromModel(std::shared_ptr<model::Connection> connection_model) {
   auto parameter = connection_model->target->parameter_map_[connection_model->parameter_name_];
   auto destination_scale = parameter->max - parameter->min;

@@ -487,6 +487,14 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   //     tab->parameterMap[key]->audioParameter->setValue(val);
   // }
 
+  // The preset can be from a version with other parameters.
+  auto set_parameters = [](model::Module& module, std::map<std::string, float> const& parameters) {
+    for (auto const& [key, val] : parameters) {
+      auto parameter = module.parameter_map_.find(key);
+      if (parameter != module.parameter_map_.end()) parameter->second->set(val);
+    }
+  };
+
   // A module gets another number when the synth doesn't have the preset's, so modulations look theirs up by the preset's name.
   std::map<std::string, std::shared_ptr<model::Module>> loaded_modules;
   for (auto column_control : getModuleManager().pool.column_controls_) loaded_modules.emplace(column_control->name, column_control);
@@ -497,9 +505,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
     if (!block) continue;
     loaded_modules.emplace(presetBlock.id.getName(), block);
 
-    for (auto const& [key, val] : presetBlock.parameters) {
-      block->parameter_map_[key]->set(val);
-    }
+    set_parameters(*block, presetBlock.parameters);
 
     // expanding will come back soon 
     // if (presetBlock.length > 1) {
@@ -511,19 +517,21 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
     auto modulator = addModulator(presetModulator.id.type, presetModulator.id.number, presetModulator.colour);
     if (!modulator) continue;
     loaded_modules.emplace(presetModulator.id.getName(), modulator);
-
-    for (auto const& [key, val] : presetModulator.parameters)
-      modulator->parameter_map_[key]->set(val);
+    set_parameters(*modulator, presetModulator.parameters);
   }
 
-  // Leaves out modulations of what isn't loaded, then those of their amounts, and so on.
+  // Leaves out modulations of what isn't loaded or can't be modulated, then those of their amounts, and so on.
   auto& connections = preset.connections_;
   for (size_t before = connections.size() + 1; connections.size() < before;) {
     before = connections.size();
-    std::set<std::string> names;
-    for (auto const& [name, module] : loaded_modules) names.insert(name);
-    for (auto const& connection : connections) names.insert(ID { "modulation", connection.number }.getName());
-    auto missing = [&](auto const& connection) { return !loaded_modules.count(connection.source) || !names.count(connection.target); };
+    std::set<std::string> modulations;
+    for (auto const& connection : connections) modulations.insert(ID { "modulation", connection.number }.getName());
+    auto missing = [&](auto const& connection) {
+      if (!loaded_modules.count(connection.source)) return true;
+      auto target = loaded_modules.find(connection.target);
+      if (target != loaded_modules.end()) return !canModulate(*target->second, connection.parameter);
+      return !modulations.count(connection.target) || connection.parameter != "amount";
+    };
     connections.erase(std::remove_if(connections.begin(), connections.end(), missing), connections.end());
   }
 
@@ -548,9 +556,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   for (auto column_control : preset.column_controls) {
     auto index = column_control.id.number - 1;
     if (index < 0 || index >= model::columns) continue;
-    for (auto const& [key, val] : column_control.parameters) {
-      getModuleManager().pool.column_controls_[index]->parameter_map_[key]->set(val);
-    }
+    set_parameters(*getModuleManager().pool.column_controls_[index], column_control.parameters);
   }
 
   block_updates_++;

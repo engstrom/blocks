@@ -64,6 +64,7 @@ public:
   virtual ~SynthBase();
 
   void connectModulation(int modulatorIndex, std::string targetName, std::string parameter);
+  bool canModulate(const model::Module& target, const std::string& parameter_name);
   void connectModulationFromModel(std::shared_ptr<model::Connection> connection_model);
   vital::ModulationConnection* createConnection(std::string modulator_name, std::string target_name, std::string parameter_name, float destination_scale);
 
