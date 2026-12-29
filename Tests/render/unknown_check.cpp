@@ -126,6 +126,13 @@ int unknownCheck() {
     } });
   }
 
+  for (auto source : { "osc 1", "column control 1" }) {
+    cases.push_back({ std::string("a modulation by ") + source, [=](Json& edited) {
+      addModulation(edited, "osc 1", "tune");
+      edited["modulations"].back()["source"] = source;
+    } });
+  }
+
   int failed = 0;
   for (auto& [name, edit, expect] : cases) {
     for (bool with_editor : { false, true }) {

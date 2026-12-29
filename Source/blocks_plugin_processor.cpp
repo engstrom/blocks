@@ -513,10 +513,12 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
     // }
   }
 
+  std::set<std::string> loaded_modulators;
   for (auto presetModulator : preset.modulators) {
     auto modulator = addModulator(presetModulator.id.type, presetModulator.id.number, presetModulator.colour);
     if (!modulator) continue;
     loaded_modules.emplace(presetModulator.id.getName(), modulator);
+    loaded_modulators.insert(presetModulator.id.getName());
     set_parameters(*modulator, presetModulator.parameters);
   }
 
@@ -527,7 +529,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
     std::set<std::string> modulations;
     for (auto const& connection : connections) modulations.insert(ID { "modulation", connection.number }.getName());
     auto missing = [&](auto const& connection) {
-      if (!loaded_modules.count(connection.source)) return true;
+      if (!loaded_modulators.count(connection.source)) return true;
       auto target = loaded_modules.find(connection.target);
       if (target != loaded_modules.end()) return !canModulate(*target->second, connection.parameter);
       return !modulations.count(connection.target) || connection.parameter != "amount";
