@@ -138,8 +138,6 @@ protected:
   Output* createMonoModControl(std::string name, bool audio_rate = false, bool smooth_value = false, Output* internal_modulation = nullptr);
   // Creates any control that you can modulate polyphonically and monophonically.
   Output* createPolyModControl(std::string name, bool audio_rate = false, bool smooth_value = false, Output* internal_modulation = nullptr, Input* reset = nullptr);
-  // Creates a switch from free running frequencies to tempo synced frequencies.
-  Output* createTempoSyncSwitch(std::string name, Processor* frequency, const Output* beats_per_second, bool poly, Input* midi = nullptr);
 
   void createStatusOutput(std::string name, Output* source);
 
@@ -147,6 +145,7 @@ protected:
   Output* createBaseModControl2(AddControlInput input);
   Output* createMonoModControl2(AddControlInput input);
   Output* createPolyModControl2(AddControlInput input);
+  // Creates a switch from free running frequencies to tempo synced frequencies.
   Output* createTempoSyncSwitch2(AddControlInput input, Processor* frequency, const Output* beats_per_second, bool poly, Input* midi = nullptr, std::string sync_name = "sync");
   JUCE_LEAK_DETECTOR(SynthModule)
 };
