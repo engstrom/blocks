@@ -28,13 +28,13 @@ Connection::Connection(Module* target,
   name = "modulation " + std::to_string(number);
 
   add({ .name = "amount", .min = -1.0, .default_value = 1.0 });
-  add({ .name = "bipolar" });
+  add({ .name = "bipolar", .modulatable = false });
 }
 
 Connection::Connection(int number): Module("modulation", number) {
   name = "modulation " + std::to_string(number);
   add({ .name = "amount", .min = -1.0, .default_value = 1.0 });
-  add({ .name = "bipolar" });
+  add({ .name = "bipolar", .modulatable = false });
 };
 
 Connection::~Connection() { }
