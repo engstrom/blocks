@@ -211,6 +211,8 @@ void BlockGridComponent::setItemLength(GridItemComponent* item, int length) {
 
 void BlockGridComponent::clear() {
   GridComponent::clear();
+  // Hidden when a drag ends, which it doesn't if the dragged block is deleted here.
+  blockPlaceholder.setVisible(false);
   resetDotsVisibility();
 }
 

@@ -11,6 +11,7 @@
 //   blocks_render paste-check
 //   blocks_render limit-check
 //   blocks_render unknown-check
+//   blocks_render reload-check
 //   blocks_render defaults-check
 //   blocks_render edit-check
 //   blocks_render platform
@@ -25,6 +26,7 @@
 #include "modulatable_check.h"
 #include "modulation_check.h"
 #include "paste_check.h"
+#include "reload_check.h"
 #include "unknown_check.h"
 #include <algorithm>
 #include <atomic>
@@ -428,6 +430,9 @@ int main(int argc, char* argv[]) {
   if (args.size() == 1 && args[0] == "unknown-check")
     return unknownCheck();
 
+  if (args.size() == 1 && args[0] == "reload-check")
+    return reloadCheck();
+
   if (args.size() == 1 && args[0] == "defaults-check")
     return defaultsCheck();
 
@@ -439,6 +444,6 @@ int main(int argc, char* argv[]) {
 
   std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
                "       blocks_render playhead-check <preset.blocks>\n       blocks_render add-remove-check <preset.blocks>\n"
-               "       blocks_render modulation-check\n       blocks_render modulatable-check\n       blocks_render paste-check\n       blocks_render limit-check\n       blocks_render unknown-check\n       blocks_render defaults-check\n       blocks_render edit-check\n       blocks_render platform\n";
+               "       blocks_render modulation-check\n       blocks_render modulatable-check\n       blocks_render paste-check\n       blocks_render limit-check\n       blocks_render unknown-check\n       blocks_render reload-check\n       blocks_render defaults-check\n       blocks_render edit-check\n       blocks_render platform\n";
   return 2;
 }
