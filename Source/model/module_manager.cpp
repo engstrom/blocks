@@ -127,6 +127,11 @@ std::vector<std::shared_ptr<Module>> ModuleManager::getModulators() {
   return modulators;
 }
 
+bool ModuleManager::isInUse(std::shared_ptr<Module> module) {
+  auto contains = [&](auto& modules) { return std::find(modules.begin(), modules.end(), module) != modules.end(); };
+  return contains(blocks) || contains(modulators) || contains(connections) || contains(pool.column_controls_);
+}
+
 void ModuleManager::clear() {
   // for (int i = tabs.size() - 1; i >= 0; i--) removeTab(tabs[i]);
   for (int i = blocks.size() - 1; i >= 0; i--) removeBlock(blocks[i]);

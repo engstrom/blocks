@@ -1,5 +1,5 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
-// editor shows the blocks of the last one and no others. Also loads one while a knob in the inspector is being turned.
+// editor shows the blocks of the last one and no others. Also loads one while a knob is being turned.
 
 #include "reload_check.h"
 #include "player.h"
@@ -22,6 +22,17 @@ std::string makeState(const std::vector<Placed>& blocks) {
   Player player({}, 44100.0);
   for (auto& [type, index] : blocks)
     if (!player.plugin.editorAddedBlock2(type, index)) return {};
+  juce::MemoryBlock state;
+  player.plugin.getStateInformation(state);
+  return state.toString().toStdString();
+}
+
+std::string makeModulatedState() {
+  Player player({}, 44100.0);
+  player.plugin.editorAddedBlock2("osc", { 0, 0 });
+  player.plugin.editorAddedModulator2("lfo");
+  player.plugin.editorAddedModulator2("envelope");
+  player.plugin.editorConnectedModulation(0, "osc 1", "level");
   juce::MemoryBlock state;
   player.plugin.getStateInformation(state);
   return state.toString().toStdString();
@@ -55,6 +66,15 @@ void click(juce::Component& component) {
     juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &component, &component, now, position, now, 1, false);
   component.mouseDown(event);
   component.mouseUp(event);
+}
+
+BlocksSlider* findKnob(juce::Component& editor, const std::string& type, const std::string& parameter) {
+  return findComponent<BlocksSlider>(editor, [&](auto& slider) { return slider.module_id_.type == type && slider.parameter_name_ == parameter; });
+}
+
+void turn(BlocksSlider& slider) {
+  auto& knob = slider.juce_slider_;
+  knob.setValue(knob.getValue() == knob.getMinimum() ? knob.getMaximum() : knob.getMinimum(), juce::sendNotificationSync);
 }
 
 // Returns what went wrong.
@@ -102,18 +122,36 @@ int reloadCheck() {
     check("loading state " + std::to_string(i + 1), compare(plugin, *editor));
   }
 
-  // The mouse keeps hold of a knob that a load hides, so the knob can still change afterwards.
-  load(plugin, *editor, states[0]);
-  auto osc = findComponent<BlockComponent>(*editor, [](auto& block) { return block.index.column == 0 && block.index.row == 0; });
-  if (osc) click(*osc);
-  auto wave = findComponent<BlocksSlider>(*editor, [](auto& slider) { return slider.module_id_.type == "osc" && slider.parameter_name_ == "wave"; });
-  if (wave) {
-    load(plugin, *editor, states[0]);
-    auto& knob = wave->juce_slider_;
-    knob.setValue(knob.getValue() == knob.getMinimum() ? knob.getMaximum() : knob.getMinimum(), juce::sendNotificationSync);
-    check("turning a knob during a load", compare(plugin, *editor));
-  } else {
-    check("turning a knob during a load", "the inspector has no wave knob");
+  // The mouse keeps hold of a knob during a load, so the knob can still change afterwards, even if what it belongs to is gone.
+  auto turnDuringLoad = [&](const std::string& from, const std::string& to, const std::string& type, const std::string& parameter) {
+    const std::string when = "turning the " + type + "'s " + parameter + " knob during a load";
+    load(plugin, *editor, from);
+    auto osc = findComponent<BlockComponent>(*editor, [](auto& block) { return block.index.column == 0 && block.index.row == 0; });
+    if (osc) click(*osc);
+    juce::Component::SafePointer<BlocksSlider> knob = findKnob(*editor, type, parameter);
+    if (!knob) return check(when, "the editor doesn't have the knob");
+    load(plugin, *editor, to);
+    if (!knob) return check(when, "the load deleted the knob");
+    turn(*knob);
+    check(when, compare(plugin, *editor));
+  };
+
+  const auto modulated = makeModulatedState();
+  turnDuringLoad(states[0], states[0], "osc", "wave");
+  turnDuringLoad(states[0], states[2], "osc", "wave");
+  turnDuringLoad(modulated, states[2], "lfo", "wave");
+  turnDuringLoad(modulated, states[2], "envelope", "attack");
+  turnDuringLoad(modulated, states[2], "modulation", "amount");
+
+  // The next modulation made is the one that the knob belonged to.
+  plugin.editorAddedBlock2("osc", { 0, 0 });
+  plugin.editorAddedModulator2("lfo");
+  plugin.editorConnectedModulation(0, "osc 1", "level");
+  const auto connections = plugin.getModulations();
+  if (connections.size() != 1) {
+    check("making a modulation after the load", "it wasn't made");
+  } else if (auto amount = connections[0]->getParameter("amount"); amount->value != amount->default_value) {
+    check("making a modulation after the load", "its amount is " + std::to_string(amount->value) + " instead of " + std::to_string(amount->default_value));
   }
 
   if (!failed) std::cout << "reload-check: ok\n";

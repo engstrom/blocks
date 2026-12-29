@@ -41,7 +41,11 @@ Component* ModulatorsListModel::refreshComponentForRow(int rowNumber, bool isRow
 }
 
 void ModulatorsListModel::sliderAdjusted(BlocksSlider* slider, float value) {
-  auto model = model_map_[slider->module_id_.getName()];
+  // The mouse keeps hold of a slider while a load replaces the modulators, so its own may be gone.
+  auto name = slider->module_id_.getName();
+  auto found = model_map_.find(name);
+  if (found == model_map_.end() || !modulator_component_map_.count(name)) return;
+  auto model = found->second;
   if (slider->module_id_.type == "lfo") {
     onLFOAdjusted(model, slider->parameter_name_, value);
   } else if (slider->module_id_.type == "envelope") {
