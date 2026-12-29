@@ -244,48 +244,6 @@ Output* SynthModule::createPolyModControl(std::string name, bool audio_rate, boo
   return control_rate_total;
 }
 
-Output* SynthModule::createTempoSyncSwitch(std::string name, Processor* frequency, const Output* beats_per_second, bool poly, Input* midi) {
-  Output* tempo = nullptr;
-  if (poly)
-    tempo = createPolyModControl(name + "_tempo");
-  else
-    tempo = createMonoModControl(name + "_tempo");
-
-  cr::Value* sync = new cr::Value(1.0f);
-  data_->controls[name + "_sync"] = sync;
-  control_map_["sync"] = sync;
-  addIdleProcessor(sync);
-
-  TempoChooser* tempo_chooser = new TempoChooser();
-  tempo_chooser->plug(sync, TempoChooser::kSync);
-  tempo_chooser->plug(tempo, TempoChooser::kTempoIndex);
-  tempo_chooser->plug(frequency, TempoChooser::kFrequency);
-  tempo_chooser->plug(beats_per_second, TempoChooser::kBeatsPerSecond);
-
-  if (midi) {
-    Output* keytrack_transpose = nullptr;
-    Output* keytrack_tune = nullptr;
-    if (poly) {
-      keytrack_transpose = createPolyModControl(name + "_keytrack_transpose");
-      keytrack_tune = createPolyModControl(name + "_keytrack_tune");
-    } else {
-      keytrack_transpose = createMonoModControl(name + "_keytrack_transpose");
-      keytrack_tune = createMonoModControl(name + "_keytrack_tune");
-    }
-
-    tempo_chooser->plug(keytrack_transpose, TempoChooser::kKeytrackTranspose);
-    tempo_chooser->plug(keytrack_tune, TempoChooser::kKeytrackTune);
-    tempo_chooser->useInput(midi, TempoChooser::kMidi);
-  }
-
-  if (poly)
-    addProcessor(tempo_chooser);
-  else
-    addMonoProcessor(tempo_chooser);
-
-  return tempo_chooser->output();
-}
-
 void SynthModule::createStatusOutput(std::string name, Output* source) {
   data_->status_outputs[name] = std::make_unique<StatusOutput>(source);
 }

@@ -32,7 +32,8 @@ void RandomLfoModule::init() {
   Value* stereo = createBaseControl2({ .name = "stereo" });
   Value* sync_type = createBaseControl2({ .name = "sync" });
 
-  Output* frequency = createTempoSyncSwitch(prefix_, free_frequency->owner, beats_per_second_, true, input(kMidi));
+  AddControlInput tempo = { .name = "tempo", .value_scale = ValueScale::kIndexed, .max = 12.0f, .default_value = 8.0f };
+  Output* frequency = createTempoSyncSwitch2(tempo, free_frequency->owner, beats_per_second_, true, input(kMidi));
   lfo_->useInput(input(kNoteTrigger), RandomLfo::kReset);
   lfo_->useOutput(output());
   lfo_->plug(frequency, RandomLfo::kFrequency);
