@@ -464,8 +464,9 @@ void PluginProcessor::editorDisconnectedModulation(int index) {
 
 Preset PluginProcessor::editorChangedPreset(int index) {
   if (index == -1) {
-    clear();
+    // First, so that a load on another thread that finishes after this still reaches the editor.
     dropQueuedRefresh();
+    clear();
     current_preset_index_ = -1;
     return Preset();
   }
