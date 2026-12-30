@@ -10,12 +10,13 @@
 
 #include "model/PresetManager.h"
 #include "PresetCoder.h"
+#include <algorithm>
+#include <tuple>
 
 std::string PresetManager::presetToString(Preset presetData) { return coder->encode(presetData); }
 std::optional<Preset> PresetManager::stringToPreset(std::string preset) { return coder->decode(preset); }
 
-PresetManager::PresetManager(): coder(std::make_unique<PresetCoder>()) {
-  setPresetsDirectory();
+PresetManager::PresetManager(File directory): presetsDirectory(std::move(directory)), coder(std::make_unique<PresetCoder>()) {
   loadPresetsDirectory();
   loadStockPresets();
 }
@@ -23,26 +24,28 @@ PresetManager::PresetManager(): coder(std::make_unique<PresetCoder>()) {
 // Defined here, where PresetCoder is complete, so unique_ptr can delete it.
 PresetManager::~PresetManager() = default;
 
-void PresetManager::setPresetsDirectory() {
+File PresetManager::getUserPresetsDirectory() {
   File homeDirectory = File::getSpecialLocation(File::userHomeDirectory);
-  presetsDirectory = homeDirectory.getChildFile("Music").getChildFile("blocks").getChildFile("Presets");
+  return homeDirectory.getChildFile("Music").getChildFile("blocks").getChildFile("Presets");
 }
 
 void PresetManager::loadPresetsDirectory() {
-  auto files = presetsDirectory.findChildFiles(2, false);
+  for (auto& file : findPresetFiles())
+    if (auto preset = readPresetFile(file)) presets.push_back(*preset);
+}
 
-  for (auto file : files) {
-    if (file.getFileExtension() != ".blocks") continue;
+Array<File> PresetManager::findPresetFiles() const {
+  auto files = presetsDirectory.findChildFiles(File::findFiles, false);
+  files.removeIf([](const File& file) { return file.getFileExtension() != ".blocks"; });
+  return files;
+}
 
-    auto stringFile = file.loadFileAsString().toStdString();
-    if (stringFile == "") continue;
-
-    try {
-      if (auto preset = coder->decode(stringFile))
-        presets.push_back(*preset);
-    } catch (const std::exception& e) {
-      DBG("Error decoding " + file.getFullPathName());
-    }
+std::optional<Preset> PresetManager::readPresetFile(const File& file) const {
+  try {
+    return coder->decode(file.loadFileAsString().toStdString());
+  } catch (const std::exception& e) {
+    DBG("Error decoding " + file.getFullPathName());
+    return {};
   }
 }
 
@@ -67,27 +70,60 @@ void PresetManager::loadStockPresets() {
 }
 
 void PresetManager::save(Preset presetData) {
-  removePreset(presetData.name);
-
   auto jsonPreset = coder->encode(presetData);
-  createAndSavePresetFile(presetData.name, jsonPreset);
+  presetsDirectory.createDirectory();
+  writePresetFile(getFileToSaveTo(presetData.name), jsonPreset);
 
+  removePreset(presetData.name);
   if (auto preset = coder->decode(jsonPreset))
     presets.push_back(*preset);
 }
 
-void PresetManager::removePreset(std::string& name) {
+void PresetManager::removePreset(const std::string& name) {
   for (int i = 0; i < presets.size(); i++) {
     if (presets[i].name == name) {
-      presetsDirectory.getChildFile(name).withFileExtension("blocks").deleteFile();
       presets.erase(presets.begin() + i);
       break;
     }
   }
 }
 
-void PresetManager::createAndSavePresetFile(std::string& name, const std::string& presetJson) const {
-  auto newFile = presetsDirectory.getChildFile(name).withFileExtension("blocks");
-  newFile.create();
-  newFile.appendText(presetJson);
+// File::replaceWithText() replaces the file even if the disk was too full to write the new contents. The stream doesn't tell
+// when only a part of them was written, but the size does.
+bool PresetManager::writePresetFile(const File& file, const std::string& contents) const {
+  TemporaryFile temporaryFile(file, TemporaryFile::useHiddenFile);
+  temporaryFile.getFile().appendData(contents.data(), contents.size());
+  if (temporaryFile.getFile().getSize() != (int64)contents.size()) return false;
+  return temporaryFile.overwriteTargetFileWithTemporary();
+}
+
+// A file's name can't tell which preset is in it: some characters aren't allowed there, and "Foo" and "foo" are one file on
+// macOS and Windows. Another instance may also have saved since this one started, so this looks in the files themselves.
+File PresetManager::getFileToSaveTo(const std::string& name) const {
+  // JUCE takes a path that starts with ~ to be outside the folder.
+  auto fileName = File::createLegalFileName(name).removeCharacters("~");
+  // Linux allows 255 bytes, and the temporary file's name is longer than this one.
+  while (fileName.getNumBytesAsUTF8() > 200) fileName = fileName.dropLastCharacters(1);
+  // Windows opens a device instead of a file for these, whatever comes after the first dot, and waits for it forever.
+  static const StringArray devices { "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                                     "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" };
+  if (devices.contains(fileName.upToFirstOccurrenceOf(".", false, false).trim(), true)) fileName = "_" + fileName;
+
+  // A copy the user made has the same preset in it. The preset's own file has its name, or what an older version made of the
+  // name by ending it at the last dot, or its name with a number, which a copy of that one can have in front of more.
+  auto usualFile = presetsDirectory.getChildFile(fileName + ".blocks");
+  auto oldFile = presetsDirectory.getChildFile(name).withFileExtension("blocks");
+  auto rank = [&](const File& file) {
+    auto found = file.getFileName();
+    auto kind = file == usualFile ? 0 : file == oldFile ? 1 : found.startsWith(fileName + "(") ? 2 : 3;
+    return std::make_tuple(kind, found.length(), found);
+  };
+
+  auto files = findPresetFiles();
+  std::sort(files.begin(), files.end(), [&](const File& a, const File& b) { return rank(a) < rank(b); });
+  for (auto& file : files) {
+    auto preset = readPresetFile(file);
+    if (preset && preset->name == name) return file;
+  }
+  return presetsDirectory.getNonexistentChildFile(fileName, ".blocks");
 }
