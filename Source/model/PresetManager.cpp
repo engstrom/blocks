@@ -11,6 +11,7 @@
 #include "model/PresetManager.h"
 #include "PresetCoder.h"
 #include <algorithm>
+#include <tuple>
 
 std::string PresetManager::presetToString(Preset presetData) { return coder->encode(presetData); }
 std::optional<Preset> PresetManager::stringToPreset(std::string preset) { return coder->decode(preset); }
@@ -103,15 +104,23 @@ File PresetManager::getFileToSaveTo(const std::string& name) const {
   auto fileName = File::createLegalFileName(name).removeCharacters("~");
   // Linux allows 255 bytes, and the temporary file's name is longer than this one.
   while (fileName.getNumBytesAsUTF8() > 200) fileName = fileName.dropLastCharacters(1);
+  // Windows opens a device instead of a file for these, whatever comes after the first dot, and waits for it forever.
+  static const StringArray devices { "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                                     "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" };
+  if (devices.contains(fileName.upToFirstOccurrenceOf(".", false, false).trim(), true)) fileName = "_" + fileName;
 
-  // A copy the user made has the same preset in it. The preset's own file has the name it was saved with, which used to
-  // end at the last dot, or else a number at the end, which is shorter than what a copy of it is called.
+  // A copy the user made has the same preset in it. The preset's own file has its name, or what an older version made of the
+  // name by ending it at the last dot, or its name with a number, which a copy of that one can have in front of more.
   auto usualFile = presetsDirectory.getChildFile(fileName + ".blocks");
   auto oldFile = presetsDirectory.getChildFile(name).withFileExtension("blocks");
-  auto rank = [&](const File& file) { return file == usualFile ? 0 : file == oldFile ? 1 : 1 + file.getFileName().length(); };
+  auto rank = [&](const File& file) {
+    auto found = file.getFileName();
+    auto kind = file == usualFile ? 0 : file == oldFile ? 1 : found.startsWith(fileName + "(") ? 2 : 3;
+    return std::make_tuple(kind, found.length(), found);
+  };
 
   auto files = findPresetFiles();
-  std::stable_sort(files.begin(), files.end(), [&](const File& a, const File& b) { return rank(a) < rank(b); });
+  std::sort(files.begin(), files.end(), [&](const File& a, const File& b) { return rank(a) < rank(b); });
   for (auto& file : files) {
     auto preset = readPresetFile(file);
     if (preset && preset->name == name) return file;

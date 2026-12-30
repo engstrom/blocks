@@ -125,7 +125,7 @@ std::string checkCopies() {
     wrong += checkCopy("bass", "bass.blocks", std::string(copy) + ".blocks");
   for (auto copy : { "a bass 1", "b", "bass 1 (1)", "bass 1 backup", "z" })
     wrong += checkCopy("bass 1.2", "bass 1.blocks", std::string(copy) + ".blocks");
-  for (auto copy : { "a bass(2)", "bass(2) (1)", "bass(2) backup" })
+  for (auto copy : { "a bass(2)", "b", "bass(2) (1)", "bass(2) backup", "z" })
     wrong += checkCopy("bass", "bass(2).blocks", std::string(copy) + ".blocks");
   return wrong;
 }
@@ -174,7 +174,7 @@ int presetFileCheck() {
     { "names with a dot", [] { return checkNames({ "solo", "bass 1.2", "bass 1.3", "bass 1", "bass 1.blocks", ".bass", "." , ".." }); } },
     { "names that differ in case", [] { return checkNames({ "Foo", "foo", "FOO" }); } },
     { "names with characters a file can't have", [] { return checkNames({ "a/b", "a\\b", "ab", "../a", "/a", "~a", "~", "a:b", "?", "*" }); } },
-    { "names Windows keeps for devices", [] { return checkNames({ "aux", "con.1", "NUL" }); } },
+    { "names Windows keeps for devices", [] { return checkNames({ "aux", "con.1", "NUL", "_aux" }); } },
     { "long names", [&] { return checkNames({ long_name + "1", long_name + "2", long_umlauts + "1", long_umlauts + "2" }); } },
     { "names that aren't ASCII", [] { return checkNames({ "b\xc3\xa4ss 1.2", "b\xc3\xa4ss 1.3" }); } },
     { "a file from an older version", checkOldFile },
