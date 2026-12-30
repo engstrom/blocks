@@ -590,6 +590,9 @@ int reloadCheck() {
   if (last < 10) {
     check("counting the presets", "there are too few");
   } else {
+    // The arrows can only go by the name of what a host loads, and saved presets can have the names of built-in ones.
+    int hosted = 1;
+    while (hosted < last - 1 && std::count(names.begin(), names.end(), names[hosted]) > 1) hosted++;
     for (bool right : { false, true }) {
       const int first = right ? 0 : last;
       choosePreset(9);
@@ -597,8 +600,8 @@ int reloadCheck() {
       choosePreset(right ? last : 0);
       pressArrow("at the end of the presets", right, first);
       choosePreset(9);
-      load(plugin, makeNamedState(5));
-      pressArrow("after a host's load", right, right ? 6 : 4);
+      load(plugin, makeNamedState(hosted));
+      pressArrow("after a host's load", right, right ? hosted + 1 : hosted - 1);
       choosePreset(9);
       load(plugin, modulated);
       pressArrow("after loading a state without a name", right, first);
