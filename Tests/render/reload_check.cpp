@@ -6,6 +6,7 @@
 #include "PluginEditor.h"
 #include "gui/ModulatorComponent.h"
 #include "gui/ConnectionComponent.h"
+#include "gui/ModulatorsSideMenu.h"
 #include <algorithm>
 #include <functional>
 #include <iostream>
@@ -39,6 +40,17 @@ std::string makeModulatedState(const std::string& target, const std::string& par
   player.plugin.editorAddedModulator2("lfo");
   player.plugin.editorAddedModulator2("envelope");
   player.plugin.editorConnectedModulation(0, target, parameter);
+  return getState(player.plugin);
+}
+
+// More rows in each list than the editor has room for.
+std::string makeLongState() {
+  Player player({}, 44100.0);
+  player.plugin.editorAddedBlock2("osc", { 0, 0 });
+  for (int i = 0; i < 16; i++) {
+    player.plugin.editorAddedModulator2(i % 2 ? "envelope" : "lfo");
+    player.plugin.editorConnectedModulation(i, "osc 1", "level");
+  }
   return getState(player.plugin);
 }
 
@@ -152,31 +164,57 @@ int reloadCheck() {
     check("loading state " + std::to_string(i + 1), compare(plugin, *editor));
   }
 
-  // The mouse keeps hold of a knob during a load, so the knob can still change afterwards, even if what it belongs to is gone.
+  // The mouse keeps hold of a knob during a load, so the knob can still change afterwards, even if what it belongs to is
+  // gone. Also turns it before the editor has caught up with the synth, because a host's load only queues that.
   auto turnDuringLoad = [&](const std::string& from, const std::string& to, const std::string& type, const std::string& parameter) {
-    const std::string when = "turning the " + type + "'s " + parameter + " knob during a load";
-    load(plugin, from);
-    auto osc = findComponent<BlockComponent>(*editor, [](auto& block) { return block.index.column == 0 && block.index.row == 0; });
-    if (osc) click(*osc);
-    juce::Component::SafePointer<BlocksSlider> knob = findKnob(*editor, type, parameter);
-    if (!knob) return check(when, "the editor doesn't have the knob");
-    load(plugin, to);
-    // A load deletes the rows of the lists along with their knobs, and then the mouse holds nothing.
-    if (!knob) return check(when, compare(plugin, *editor));
-    const auto module = plugin.getModuleManager().getModule(knob->module_id_);
-    const float before = module->getParameter(parameter)->value;
-    turn(*knob);
-    check(when, compare(plugin, *editor));
-    if (!plugin.getModuleManager().isInUse(module) && module->getParameter(parameter)->value != before)
-      check(when, "it changed what the load removed");
+    for (bool editor_is_reloaded : { false, true }) {
+      const std::string when = "turning the " + type + "'s " + parameter + " knob" + (editor_is_reloaded ? " after a load" : " before the editor shows a load");
+      load(plugin, from);
+      auto osc = findComponent<BlockComponent>(*editor, [](auto& block) { return block.index.column == 0 && block.index.row == 0; });
+      if (osc) click(*osc);
+      juce::Component::SafePointer<BlocksSlider> knob = findKnob(*editor, type, parameter);
+      if (!knob) return check(when, "the editor doesn't have the knob");
+      plugin.setStateInformation(to.data(), (int)to.size());
+      const auto loaded = getState(plugin);
+      if (editor_is_reloaded) reloadEditor(plugin);
+      // A load deletes the rows of the lists along with their knobs, and then the mouse holds nothing.
+      if (knob) {
+        const auto module = plugin.getModuleManager().getModule(knob->module_id_);
+        const float before = module->getParameter(parameter)->value;
+        turn(*knob);
+        if (!plugin.getModuleManager().isInUse(module) && module->getParameter(parameter)->value != before)
+          check(when, "it changed what the load removed");
+      }
+      if (!editor_is_reloaded && getState(plugin) != loaded) check(when, "it changed the state that was loaded");
+      reloadEditor(plugin);
+      check(when, compare(plugin, *editor));
+    }
   };
 
   const auto modulated = makeModulatedState("osc 1", "level");
   turnDuringLoad(states[0], states[0], "osc", "wave");
   turnDuringLoad(states[0], states[2], "osc", "wave");
+  turnDuringLoad(modulated, modulated, "lfo", "wave");
+  turnDuringLoad(modulated, modulated, "modulation", "amount");
   turnDuringLoad(modulated, states[2], "lfo", "wave");
   turnDuringLoad(modulated, states[2], "envelope", "attack");
   turnDuringLoad(modulated, states[2], "modulation", "amount");
+
+  const auto long_state = makeLongState();
+  load(plugin, long_state);
+  for (bool is_modulators : { false, true }) {
+    const std::string when = is_modulators ? "loading a state with the modulators scrolled" : "loading a state with the modulations scrolled";
+    auto menu = findComponent<SideMenu>(*editor, [&](auto& menu) { return (dynamic_cast<ModulatorsSideMenu*>(&menu) != nullptr) == is_modulators; });
+    if (!menu) {
+      check(when, "the editor doesn't have the list");
+      continue;
+    }
+    auto viewport = menu->listBox.getViewport();
+    viewport->setViewPosition(0, 100);
+    if (viewport->getViewPositionY() != 100) check(when, "the list didn't scroll");
+    load(plugin, long_state);
+    if (viewport->getViewPositionY() != 100) check(when, "the list moved to " + std::to_string(viewport->getViewPositionY()) + " from 100");
+  }
 
   // The new state's modulator takes the row of the one whose knob is held, which gets new knobs.
   load(plugin, modulated);
@@ -193,7 +231,7 @@ int reloadCheck() {
   }
   load(plugin, states[2]);
 
-  // Also lets go before the editor has caught up with the synth, because a host's load only queues that.
+  // Also lets go before the editor has caught up with the synth.
   using Action = std::function<void(juce::Component&)>;
   auto holdDuringLoad = [&](const std::string& what, const std::string& to, const std::function<juce::Component*()>& find, const Action& press, const Action& release) {
     for (bool editor_is_reloaded : { false, true }) {

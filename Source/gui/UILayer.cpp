@@ -173,9 +173,11 @@ void UILayer::setConnections(std::vector<std::shared_ptr<model::Connection>> mod
 }
 
 // The lists give the same components to other rows, so one that the mouse holds would act on whatever row it gets next.
-void UILayer::deleteRows() {
+void UILayer::replaceRows(std::vector<std::shared_ptr<model::Connection>> connections, std::vector<std::shared_ptr<model::Module>> modulators) {
   struct RowDeleter: juce::ListBoxModel {
-    int getNumRows() override { return 0; }
+    juce::ListBoxModel* model;
+    // A list that gets shorter for a moment loses its scroll position.
+    int getNumRows() override { return model->getNumRows(); }
     void paintListBoxItem(int, juce::Graphics&, int, int, bool) override {}
     juce::Component* refreshComponentForRow(int, bool, juce::Component* existing) override {
       delete existing;
@@ -183,12 +185,12 @@ void UILayer::deleteRows() {
     }
   } deleter;
 
-  setConnections({});
-  setModulators({});
+  connections_list_box_model_.setConnections(connections);
+  modulators_.modulators_list_model_.setModulators(modulators);
   for (auto list_box : { &connections_.listBox, &modulators_.listBox }) {
-    auto model = list_box->getListBoxModel();
+    deleter.model = list_box->getListBoxModel();
     list_box->setModel(&deleter);
-    list_box->setModel(model);
+    list_box->setModel(deleter.model);
   }
 }
 

@@ -658,7 +658,6 @@ void MainComponent::updateInspectorModulationIndicators() {
 void MainComponent::clear() {
   // Deleting the row that the mouse drags means that the drag never ends by itself.
   if (modulator_drag_mode_) exitModulatorDragMode();
-  ui_layer_.deleteRows();
 
   copied_blocks_ = {};
   currently_selected_items_ = {};
@@ -677,8 +676,7 @@ void MainComponent::clear() {
   tab_grid_.clear();
 
   ui_layer_.preset_button_.content.label.setText("empty", dontSendNotification);
-  ui_layer_.setConnections(delegate->getModulations());
-  ui_layer_.setModulators(delegate->getModulators2());
+  ui_layer_.replaceRows(delegate->getModulations(), delegate->getModulators2());
   column_controls_.reset();
   resetDownFlowingDots();
 }
@@ -1120,6 +1118,7 @@ bool MainComponent::keyPressed(const KeyPress& key, Component* originatingCompon
 }
 
 void MainComponent::sliderAdjusted(BlocksSlider* slider, float value) {
+  if (delegate->isEditorOutdated()) return;
   delegate->editorAdjustedParameter(slider->module_id_, slider->parameter_name_, value);
 
   if (slider->module_id_.type == "osc" && slider->parameter_name_ == "wave") {
