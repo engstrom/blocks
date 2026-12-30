@@ -200,6 +200,7 @@ void MainComponent::setupListeners() {
 }
 
 void MainComponent::addModulator(std::string code) {
+  if (delegate->isEditorOutdated()) return;
   auto module = delegate->editorAddedModulator2(code);
   if (module == nullptr) return;
   ui_layer_.setModulators(delegate->getModulators2());
@@ -308,6 +309,7 @@ void MainComponent::handlePastePopup(const juce::MouseEvent& event) {
   auto relative_position = event.getEventRelativeTo(this);
   paste_popup_.setBounds(relative_position.getPosition().getX(), relative_position.getPosition().getY(), 56, 40);
   showPopup(paste_popup_, [this, event](Index i) {
+    if (delegate->isEditorOutdated()) return;
     if (this->copied_blocks_.size() > 0) {
       auto grid_relative_position = event.getEventRelativeTo(&block_grid_);
       Index target = block_grid_.indexForPoint(grid_relative_position.getPosition());
@@ -351,6 +353,7 @@ void MainComponent::showBlocksPopup(Index index) {
   block_grid_.reset();
 
   auto blockSelectionCompletion = [this, index](Index selectedIndex) {
+    if (delegate->isEditorOutdated()) return;
     int code = selectedIndex.column == 0 ? selectedIndex.row : selectedIndex.row + 5;
     auto module = addBlock(code, index);
     if (module == nullptr) return;
@@ -431,6 +434,7 @@ void MainComponent::removeTab(GridItemComponent* tab) {
 }
 
 void MainComponent::removeBlock(GridItemComponent* block) {
+  if (delegate->isEditorOutdated()) return;
   auto item = static_cast<BlockComponent*>(block);
   if (item == focused_grid_item_) {
     inspector_v2_.setVisible(false);
@@ -945,6 +949,7 @@ void MainComponent::gridItemRemoved(GridComponent* grid, GridItemComponent* item
 }
 
 void MainComponent::gridItemRepositioned(GridComponent* grid, GridItemComponent* item, Index oldIndex) {
+  if (delegate->isEditorOutdated()) return;
   if (grid == &block_grid_) {
     block_matrix_[oldIndex.column][oldIndex.row] = nullptr;
     block_matrix_[item->index.column][item->index.row] = static_cast<BlockComponent*>(item);
@@ -1032,6 +1037,7 @@ void MainComponent::removeSelectedItems() {
 }
 
 void MainComponent::toggleGridItemSelection(GridComponent* grid, GridItemComponent* item, bool selected) {
+  if (selected && delegate->isEditorOutdated()) return;
   inspector_v2_.setVisible(selected);
 
   if (selected) {
@@ -1094,6 +1100,7 @@ void MainComponent::columnControlEndedAdjusting(ColumnControlsContainer::Control
 }
 
 void MainComponent::copy() {
+  if (delegate->isEditorOutdated()) return;
   copied_blocks_.clear();
   auto items = block_grid_.getItems();
   for (auto item : items) {
