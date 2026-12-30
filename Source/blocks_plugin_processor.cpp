@@ -476,6 +476,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
 
   auto preset = preset_manager_.presets[index];
   loadPreset(preset, false);
+  current_preset_index_ = index;
   return preset;
 }
 
@@ -841,8 +842,19 @@ void PluginProcessor::setValue(std::string module_id, std::string parameter_name
   synth_->getModuleManager().getModule(module_id)->parameter_map_[parameter_name]->value_processor->set(value);
 }
 
+int PluginProcessor::findCurrentPreset() {
+  const auto& presets = preset_manager_.presets;
+  const auto name = getPresetName();
+  // A host can have loaded another one since. If it hasn't, the index tells apart presets with the same name.
+  if (current_preset_index_ >= 0 && current_preset_index_ < presets.size() && presets[current_preset_index_].name == name) return current_preset_index_;
+  if (name.empty()) return -1;
+  auto preset = std::find_if(presets.begin(), presets.end(), [&](auto const& preset) { return preset.name == name; });
+  return preset == presets.end() ? -1 : std::distance(presets.begin(), preset);
+}
+
 std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
   if (preset_manager_.presets.size() == 0) return {};
+  current_preset_index_ = findCurrentPreset();
   int previous_index = current_preset_index_;
   if (next) {
     if (++current_preset_index_ >= preset_manager_.presets.size()) current_preset_index_ = 0;

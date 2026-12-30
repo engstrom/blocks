@@ -1,7 +1,7 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
-// a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name, and loads
-// before playback is prepared.
+// a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name, what
+// the preset arrows choose, and loads before playback is prepared.
 
 #include "reload_check.h"
 #include "player.h"
@@ -45,9 +45,9 @@ std::string makeModulatedState(const std::string& target, const std::string& par
   return getState(player.plugin);
 }
 
-std::string makeNamedState() {
+std::string makeNamedState(int preset = 0) {
   Player player({}, 44100.0);
-  player.plugin.editorChangedPreset(0);
+  player.plugin.editorChangedPreset(preset);
   return getState(player.plugin);
 }
 
@@ -568,6 +568,49 @@ int reloadCheck() {
     checkName("opening the editor after restoring a state", *restored_editor, name);
     load(restored.plugin, states[0]);
     checkName("loading a state without a name", *restored_editor, "empty");
+  }
+  load(plugin, states[2]);
+
+  // The arrows move from the preset that's loaded, however it was chosen.
+  const auto names = plugin.editorRequestsPresetNames();
+  const int last = names.size() - 1;
+  auto choosePreset = [&](int index) {
+    layer.preset_button_.on_click_();
+    auto choose = take_choice(1, names.size());
+    if (!choose) return check("choosing a preset from the menu", "the menu didn't open");
+    choose({ 0, index });
+    checkName("choosing a preset from the menu", *editor, names[index]);
+  };
+  auto pressArrow = [&](const std::string& when, bool right, int expected) {
+    layer.preset_button_.on_arrow_click_(right);
+    const std::string arrow = right ? "pressing the right arrow " : "pressing the left arrow ";
+    checkName(arrow + when, *editor, names[expected]);
+    check(arrow + when, compare(plugin, *editor));
+  };
+  if (last < 10) {
+    check("counting the presets", "there are too few");
+  } else {
+    // The arrows can only go by the name of what a host loads, and saved presets can have the names of built-in ones.
+    int hosted = 1;
+    while (hosted < last - 1 && std::count(names.begin(), names.end(), names[hosted]) > 1) hosted++;
+    for (bool right : { false, true }) {
+      const int first = right ? 0 : last;
+      choosePreset(9);
+      pressArrow("after choosing a preset from the menu", right, right ? 10 : 8);
+      choosePreset(right ? last : 0);
+      pressArrow("at the end of the presets", right, first);
+      choosePreset(9);
+      load(plugin, makeNamedState(hosted));
+      pressArrow("after a host's load", right, right ? hosted + 1 : hosted - 1);
+      choosePreset(9);
+      load(plugin, modulated);
+      pressArrow("after loading a state without a name", right, first);
+      choosePreset(9);
+      layer.newPresetButton.on_click_();
+      pressArrow("after starting a new preset", right, first);
+    }
+    choosePreset(0);
+    for (int i = 1; i <= last; i++) pressArrow("to go through the presets", true, i);
   }
   load(plugin, states[2]);
 

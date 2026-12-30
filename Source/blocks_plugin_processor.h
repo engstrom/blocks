@@ -134,7 +134,9 @@ public:
   const vital::StatusOutput* editorRequestsStatusOutput(std::string name) override;
   // *********************************************************
 private:
+  // The last one chosen or saved in the editor, or -1. See findCurrentPreset().
   int current_preset_index_ = -1;
+  int findCurrentPreset();
   std::atomic<int> block_updates_ = 0;
   bool engine_prepared_ = false;
 
