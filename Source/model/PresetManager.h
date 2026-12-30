@@ -22,6 +22,7 @@ private:
 
   Array<File> findPresetFiles() const;
   std::optional<Preset> readPresetFile(const File& file) const;
+  bool writePresetFile(const File& file, const std::string& contents) const;
   File getFileToSaveTo(const std::string& name) const;
 public:
   std::vector<Preset> presets;

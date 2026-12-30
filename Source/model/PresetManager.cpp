@@ -10,6 +10,7 @@
 
 #include "model/PresetManager.h"
 #include "PresetCoder.h"
+#include <algorithm>
 
 std::string PresetManager::presetToString(Preset presetData) { return coder->encode(presetData); }
 std::optional<Preset> PresetManager::stringToPreset(std::string preset) { return coder->decode(preset); }
@@ -70,7 +71,7 @@ void PresetManager::loadStockPresets() {
 void PresetManager::save(Preset presetData) {
   auto jsonPreset = coder->encode(presetData);
   presetsDirectory.createDirectory();
-  getFileToSaveTo(presetData.name).replaceWithText(jsonPreset);
+  writePresetFile(getFileToSaveTo(presetData.name), jsonPreset);
 
   removePreset(presetData.name);
   if (auto preset = coder->decode(jsonPreset))
@@ -86,15 +87,34 @@ void PresetManager::removePreset(const std::string& name) {
   }
 }
 
+// File::replaceWithText() replaces the file even if the disk was too full to write the new contents. The stream doesn't tell
+// when only a part of them was written, but the size does.
+bool PresetManager::writePresetFile(const File& file, const std::string& contents) const {
+  TemporaryFile temporaryFile(file, TemporaryFile::useHiddenFile);
+  temporaryFile.getFile().appendData(contents.data(), contents.size());
+  if (temporaryFile.getFile().getSize() != (int64)contents.size()) return false;
+  return temporaryFile.overwriteTargetFileWithTemporary();
+}
+
 // A file's name can't tell which preset is in it: some characters aren't allowed there, and "Foo" and "foo" are one file on
 // macOS and Windows. Another instance may also have saved since this one started, so this looks in the files themselves.
 File PresetManager::getFileToSaveTo(const std::string& name) const {
-  for (auto& file : findPresetFiles()) {
+  // JUCE takes a path that starts with ~ to be outside the folder.
+  auto fileName = File::createLegalFileName(name).removeCharacters("~");
+  // Linux allows 255 bytes, and the temporary file's name is longer than this one.
+  while (fileName.getNumBytesAsUTF8() > 200) fileName = fileName.dropLastCharacters(1);
+
+  // A copy the user made has the same preset in it. The preset's own file has the name it was saved with, which used to
+  // end at the last dot, or else a number at the end, which is shorter than what a copy of it is called.
+  auto usualFile = presetsDirectory.getChildFile(fileName + ".blocks");
+  auto oldFile = presetsDirectory.getChildFile(name).withFileExtension("blocks");
+  auto rank = [&](const File& file) { return file == usualFile ? 0 : file == oldFile ? 1 : 1 + file.getFileName().length(); };
+
+  auto files = findPresetFiles();
+  std::stable_sort(files.begin(), files.end(), [&](const File& a, const File& b) { return rank(a) < rank(b); });
+  for (auto& file : files) {
     auto preset = readPresetFile(file);
     if (preset && preset->name == name) return file;
   }
-
-  // JUCE takes a path that starts with ~ to be outside the folder.
-  auto fileName = File::createLegalFileName(name).removeCharacters("~");
   return presetsDirectory.getNonexistentChildFile(fileName, ".blocks");
 }

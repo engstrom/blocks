@@ -9,12 +9,16 @@
 #include <map>
 #include <string>
 #include <vector>
+#if !JUCE_WINDOWS
+ #include <csignal>
+ #include <sys/resource.h>
+#endif
 
 namespace {
 
 struct TemporaryFolder {
   // The presets go one level down, where a file saved outside their folder can be seen.
-  const juce::File root = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("blocks preset check", "");
+  const juce::File root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("blocks preset check " + juce::Uuid().toString());
   const juce::File presets = root.getChildFile("Music").getChildFile("Presets");
   ~TemporaryFolder() { root.deleteRecursively(); }
 
@@ -100,6 +104,55 @@ std::string checkTwoInstances() {
   return checkPresets(folder.presets, { { "bass", 2 }, { "lead", 3 } });
 }
 
+// Saves over a preset that's in own_name and in a copy of that file, and checks that the copy stays as it was.
+std::string checkCopy(const std::string& name, const std::string& own_name, const std::string& copy_name) {
+  TemporaryFolder folder;
+  auto own = folder.presets.getChildFile(own_name), copy = folder.presets.getChildFile(copy_name);
+  own.create();
+  own.appendText(PresetManager(folder.presets).presetToString(makePreset(name, 1)));
+  own.copyFileTo(copy);
+  auto before = copy.loadFileAsString();
+  PresetManager(folder.presets).save(makePreset(name, 2));
+  if (copy.loadFileAsString() != before) return "\n  \"" + copy_name + "\" was changed instead of \"" + own_name + "\"";
+  if (own.loadFileAsString() == before) return "\n  \"" + own_name + "\" wasn't changed";
+  return {};
+}
+
+std::string checkCopies() {
+  std::string wrong;
+  // The folder's files come in any order, so one copy isn't enough.
+  for (auto copy : { "a bass", "b", "bass (1)", "bass backup", "bass copy", "z" })
+    wrong += checkCopy("bass", "bass.blocks", std::string(copy) + ".blocks");
+  for (auto copy : { "a bass 1", "b", "bass 1 (1)", "bass 1 backup", "z" })
+    wrong += checkCopy("bass 1.2", "bass 1.blocks", std::string(copy) + ".blocks");
+  for (auto copy : { "a bass(2)", "bass(2) (1)", "bass(2) backup" })
+    wrong += checkCopy("bass", "bass(2).blocks", std::string(copy) + ".blocks");
+  return wrong;
+}
+
+#if !JUCE_WINDOWS
+// A limit on the size of files stands in for a full disk.
+std::string checkFullDisk() {
+  TemporaryFolder folder;
+  PresetManager manager(folder.presets);
+  manager.save(makePreset("bass", 1));
+
+  rlimit limit;
+  getrlimit(RLIMIT_FSIZE, &limit);
+  auto small = limit;
+  small.rlim_cur = 16;
+  auto handler = std::signal(SIGXFSZ, SIG_IGN);
+  setrlimit(RLIMIT_FSIZE, &small);
+  manager.save(makePreset("bass", 2));
+  setrlimit(RLIMIT_FSIZE, &limit);
+  std::signal(SIGXFSZ, handler);
+
+  auto wrong = checkPresets(folder.presets, { { "bass", 1 } });
+  if (wrong.empty() && folder.countFiles() != 1) return "the unfinished file is still there";
+  return wrong;
+}
+#endif
+
 // What can't be read may still be worth something to the user.
 std::string checkUnreadableFile() {
   TemporaryFolder folder;
@@ -115,14 +168,21 @@ std::string checkUnreadableFile() {
 
 int presetFileCheck() {
   const std::string long_name(150, 'a');
+  std::string long_umlauts;
+  for (int i = 0; i < 127; i++) long_umlauts += "\xc3\xa4";
   const std::vector<std::pair<const char*, std::function<std::string()>>> checks = {
     { "names with a dot", [] { return checkNames({ "solo", "bass 1.2", "bass 1.3", "bass 1", "bass 1.blocks", ".bass", "." , ".." }); } },
     { "names that differ in case", [] { return checkNames({ "Foo", "foo", "FOO" }); } },
     { "names with characters a file can't have", [] { return checkNames({ "a/b", "a\\b", "ab", "../a", "/a", "~a", "~", "a:b", "?", "*" }); } },
-    { "long names", [&] { return checkNames({ long_name + "1", long_name + "2" }); } },
+    { "names Windows keeps for devices", [] { return checkNames({ "aux", "con.1", "NUL" }); } },
+    { "long names", [&] { return checkNames({ long_name + "1", long_name + "2", long_umlauts + "1", long_umlauts + "2" }); } },
     { "names that aren't ASCII", [] { return checkNames({ "b\xc3\xa4ss 1.2", "b\xc3\xa4ss 1.3" }); } },
     { "a file from an older version", checkOldFile },
+    { "copies the user made", checkCopies },
     { "two instances", checkTwoInstances },
+#if !JUCE_WINDOWS
+    { "a full disk", checkFullDisk },
+#endif
     { "a file that can't be read", checkUnreadableFile },
   };
 
