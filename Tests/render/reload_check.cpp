@@ -504,7 +504,7 @@ int reloadCheck() {
   auto& layer = *findComponent<UILayer>(*editor, [](auto&) { return true; });
   for (bool editor_is_reloaded : { false, true }) {
     const std::string when = std::string("pressing the new preset button ") + (editor_is_reloaded ? "after a load" : "before the editor shows a load");
-    load(plugin, states[1]);
+    load(plugin, modulated);
     plugin.setStateInformation(modulated.data(), (int)modulated.size());
     if (editor_is_reloaded) reloadEditor(plugin);
     layer.newPresetButton.on_click_();
@@ -517,7 +517,7 @@ int reloadCheck() {
     const auto name = layer.preset_button_.content.label.getText();
     reloadEditor(plugin);
     check(when, compare(plugin, *editor));
-    if (layer.preset_button_.content.label.getText() != name) check(when, "the editor shows the name of the state that was loaded");
+    if (layer.preset_button_.content.label.getText() != name) check(when, "the preset's name changed when the editor caught up");
   }
   load(plugin, states[2]);
 
