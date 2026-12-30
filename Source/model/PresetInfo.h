@@ -43,6 +43,8 @@ public:
   };
 
   std::string name = "";
+  // Where PresetManager has it saved. Built-in presets have none.
+  juce::File file;
   std::vector<Tab> tabs;
   std::vector<Block> blocks;
   std::vector<Modulator> modulators;

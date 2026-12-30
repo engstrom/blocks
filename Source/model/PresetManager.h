@@ -34,7 +34,6 @@ public:
   void loadPresetsDirectory();
   static File getUserPresetsDirectory();
   void loadStockPresets();
-  void removePreset(const std::string& name);
 
   std::string presetToString(Preset preset);
   std::optional<Preset> stringToPreset(std::string preset);

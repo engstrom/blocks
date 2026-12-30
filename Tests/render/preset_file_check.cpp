@@ -130,6 +130,57 @@ std::string checkCopies() {
   return wrong;
 }
 
+// Every preset's name and the length of its first block, in order, since a restart can change the order of the list.
+std::vector<std::pair<std::string, int>> listPresets(const PresetManager& manager) {
+  std::vector<std::pair<std::string, int>> list;
+  for (auto& preset : manager.presets) list.push_back({ preset.name, preset.blocks.empty() ? 0 : preset.blocks[0].length });
+  std::sort(list.begin(), list.end());
+  return list;
+}
+
+// Saves more than once under a name, and checks after each save that the list has what it will have after a restart.
+std::string saveRepeatedly(const juce::File& folder, const std::string& name) {
+  std::string wrong;
+  int length = 100;
+  for (int instance = 1; instance <= 2; instance++) {
+    PresetManager manager(folder);
+    for (int save = 1; save <= 3; save++) {
+      manager.save(makePreset(name, ++length));
+      if (listPresets(manager) == listPresets(PresetManager(folder))) continue;
+      wrong += "\n  save " + std::to_string(save) + " of instance " + std::to_string(instance) + " leaves these in the list:";
+      for (auto& [found, found_length] : listPresets(manager))
+        if (found == name) wrong += " " + std::to_string(found_length);
+      wrong += ", and a restart these:";
+      for (auto found_length : readLengths(folder, name)) wrong += " " + std::to_string(found_length);
+    }
+  }
+  return wrong;
+}
+
+std::string checkListWithBuiltIn() {
+  TemporaryFolder folder;
+  return saveRepeatedly(folder.presets, PresetManager(folder.presets).presets.at(0).name);
+}
+
+std::string checkListWithCopy() {
+  TemporaryFolder folder;
+  PresetManager(folder.presets).save(makePreset("bass", 1));
+  for (auto copy : { "a bass.blocks", "z.blocks" }) folder.presets.getChildFile("bass.blocks").copyFileTo(folder.presets.getChildFile(copy));
+  return saveRepeatedly(folder.presets, "bass");
+}
+
+// The preset moves to a file with another name, because the user deleted the one an older version made.
+std::string checkListWithDeletedFile() {
+  TemporaryFolder folder;
+  auto old_file = folder.presets.getChildFile("bass 1.blocks");
+  old_file.create();
+  old_file.appendText(PresetManager(folder.presets).presetToString(makePreset("bass 1.2", 1)));
+  PresetManager manager(folder.presets);
+  old_file.deleteFile();
+  manager.save(makePreset("bass 1.2", 2));
+  return listPresets(manager) == listPresets(PresetManager(folder.presets)) ? "" : "the deleted one is still in the list";
+}
+
 #if !JUCE_WINDOWS
 // A limit on the size of files stands in for a full disk.
 std::string checkFullDisk() {
@@ -180,6 +231,9 @@ int presetFileCheck() {
     { "a file from an older version", checkOldFile },
     { "copies the user made", checkCopies },
     { "two instances", checkTwoInstances },
+    { "the list, with a built-in preset's name", checkListWithBuiltIn },
+    { "the list, with copies the user made", checkListWithCopy },
+    { "the list, with a file the user deleted", checkListWithDeletedFile },
 #if !JUCE_WINDOWS
     { "a full disk", checkFullDisk },
 #endif

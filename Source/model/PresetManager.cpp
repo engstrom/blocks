@@ -42,7 +42,9 @@ Array<File> PresetManager::findPresetFiles() const {
 
 std::optional<Preset> PresetManager::readPresetFile(const File& file) const {
   try {
-    return coder->decode(file.loadFileAsString().toStdString());
+    auto preset = coder->decode(file.loadFileAsString().toStdString());
+    if (preset) preset->file = file;
+    return preset;
   } catch (const std::exception& e) {
     DBG("Error decoding " + file.getFullPathName());
     return {};
@@ -72,19 +74,16 @@ void PresetManager::loadStockPresets() {
 void PresetManager::save(Preset presetData) {
   auto jsonPreset = coder->encode(presetData);
   presetsDirectory.createDirectory();
-  writePresetFile(getFileToSaveTo(presetData.name), jsonPreset);
+  auto file = getFileToSaveTo(presetData.name);
+  writePresetFile(file, jsonPreset);
 
-  removePreset(presetData.name);
-  if (auto preset = coder->decode(jsonPreset))
+  // A built-in preset or a copy the user made can have the same name. They stay, as they would after a restart.
+  presets.erase(std::remove_if(presets.begin(), presets.end(), [&](const Preset& preset) {
+    return preset.name == presetData.name && preset.file != File() && (preset.file == file || !preset.file.existsAsFile());
+  }), presets.end());
+  if (auto preset = coder->decode(jsonPreset)) {
+    preset->file = file;
     presets.push_back(*preset);
-}
-
-void PresetManager::removePreset(const std::string& name) {
-  for (int i = 0; i < presets.size(); i++) {
-    if (presets[i].name == name) {
-      presets.erase(presets.begin() + i);
-      break;
-    }
   }
 }
 
