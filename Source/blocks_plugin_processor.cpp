@@ -283,9 +283,19 @@ void PluginProcessor::parameterChanged(std::string name, vital::mono_float value
 
 std::string PluginProcessor::getStateString() {
   auto columns = getModuleManager().pool.column_controls_;
-  auto info = Preset::create("", getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
+  auto info = Preset::create(getPresetName(), getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
   auto s = preset_manager_.presetToString(info);
   return s;
+}
+
+std::string PluginProcessor::getPresetName() {
+  const std::lock_guard<std::mutex> lock(preset_name_lock_);
+  return preset_name_;
+}
+
+void PluginProcessor::setPresetName(const std::string& name) {
+  const std::lock_guard<std::mutex> lock(preset_name_lock_);
+  preset_name_ = name;
 }
 
 void PluginProcessor::getStateInformation(MemoryBlock& dest_data) {
@@ -467,6 +477,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
     // First, so that a load on another thread that finishes after this still reaches the editor.
     dropQueuedRefresh();
     clear();
+    setPresetName("");
     current_preset_index_ = -1;
     return Preset();
   }
@@ -481,6 +492,7 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   const ScopedPause pause(*this);
   engine_->allSoundsOff();
   clear();
+  setPresetName(preset.name);
 
   // tabs will come back soon 
   // for (auto presetTab : preset.tabs) {
@@ -739,6 +751,7 @@ void PluginProcessor::editorSavedPreset(std::string name) {
   auto columns = getModuleManager().pool.column_controls_;
   auto info = Preset::create(name, getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
   preset_manager_.save(info);
+  setPresetName(name);
   current_preset_index_ = preset_manager_.presets.size() - 1;
 }
 
@@ -766,6 +779,7 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modula
 
 Preset PluginProcessor::getStateRepresentation() {
   auto current_state = Preset();
+  current_state.name = getPresetName();
 
   for (auto block : getModuleManager().getBlocks()) {
     auto preset_block = Preset::Block();

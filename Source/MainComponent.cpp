@@ -760,7 +760,9 @@ void MainComponent::loadState(Preset preset) {
 
   ui_layer_.setConnections(delegate->getModulations());
   ui_layer_.setModulators(delegate->getModulators2());
-  ui_layer_.preset_button_.content.label.setText(preset.name, dontSendNotification);
+  // Not the preset's name, since the user can save under another one before the editor shows a host's load. Without a name,
+  // it still says "empty".
+  if (!state.name.empty()) ui_layer_.preset_button_.content.label.setText(state.name, dontSendNotification);
 
   for (auto block : blocks) block->animate();
 }

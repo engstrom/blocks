@@ -151,6 +151,11 @@ private:
   std::atomic<bool> is_editor_outdated_ = false;
   void setValue(std::string module_id, std::string parameter, float value);
   std::string getStateString();
+  // Hosts can save and restore state off the message thread.
+  std::mutex preset_name_lock_;
+  std::string preset_name_;
+  std::string getPresetName();
+  void setPresetName(const std::string& name);
 
   juce::AudioPlayHead::CurrentPositionInfo position_info_;
 
