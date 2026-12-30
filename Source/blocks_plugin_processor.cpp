@@ -186,13 +186,11 @@ void PluginProcessor::prepareToPlay(double sample_rate, int buffer_size) {
   }
   engine_->updateAllModulationSwitches();
   midi_manager_->setSampleRate(sample_rate);
-  engine_prepared_ = true;
-  if (pending_preset_) {
-    loadPreset(*pending_preset_);
-    pending_preset_ = std::nullopt;
-  } else if (auto preset = preset_manager_.stringToPreset(getStateString())) {
-    loadPreset(*preset);
+  // Not the first time, because loading a preset twice changes how it sounds.
+  if (engine_prepared_) {
+    if (auto preset = preset_manager_.stringToPreset(getStateString())) loadPreset(*preset);
   }
+  engine_prepared_ = true;
 }
 
 void PluginProcessor::releaseResources() {
@@ -315,14 +313,8 @@ void PluginProcessor::setStateInformation(const void* data, int size_in_bytes) {
   // return;
   auto preset_string = String::fromUTF8(static_cast<const char*> (data), size_in_bytes);
   // std::
-  if (auto preset = preset_manager_.stringToPreset(preset_string.toStdString())) {
-    if (engine_prepared_) {
-      loadPreset(*preset);
-    } else {
-      pending_preset_ = preset;
-      // synth.presetToLoadOnInit = *preset;
-    }
-  }
+  // Not kept for prepareToPlay(), because a host can save the state again without ever calling it.
+  if (auto preset = preset_manager_.stringToPreset(preset_string.toStdString())) loadPreset(*preset);
   // juce::MemoryInputStream stream(data, size_in_bytes, false);
   // String data_string = stream.readEntireStreamAsString();
 
