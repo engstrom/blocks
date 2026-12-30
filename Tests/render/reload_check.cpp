@@ -1,5 +1,6 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
-// editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob or a row of a list.
+// editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
+// a list, or while a menu is open.
 
 #include "reload_check.h"
 #include "player.h"
@@ -75,10 +76,14 @@ T* findComponent(juce::Component& component, Matches matches) {
   return nullptr;
 }
 
-juce::MouseEvent makeMouseEvent(juce::Component& component, juce::Point<float> position = { 1.0f, 1.0f }) {
+juce::MouseEvent makeDragEvent(juce::Component& component, juce::Point<float> from, juce::Point<float> to, juce::ModifierKeys button = juce::ModifierKeys::leftButtonModifier) {
   const auto now = juce::Time::getCurrentTime();
-  return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), position, juce::ModifierKeys::leftButtonModifier,
-    juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &component, &component, now, position, now, 1, false);
+  return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), to, button,
+    juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &component, &component, now, from, now, 1, false);
+}
+
+juce::MouseEvent makeMouseEvent(juce::Component& component, juce::Point<float> position = { 1.0f, 1.0f }) {
+  return makeDragEvent(component, position, position);
 }
 
 void click(juce::Component& component) {
@@ -105,6 +110,68 @@ void dragOver(juce::Component& handle, juce::Component& target) {
   const auto position = handle.getLocalPoint(&target, target.getLocalBounds().getCentre());
   getRow(handle).mouseDrag(makeMouseEvent(handle, position.toFloat()));
 }
+
+BlockComponent* findBlock(juce::Component& editor, Index index) {
+  return findComponent<BlockComponent>(editor, [&](auto& block) { return block.index == index; });
+}
+
+BlockGridComponent& getGrid(juce::Component& editor) { return *findComponent<BlockGridComponent>(editor, [](auto&) { return true; }); }
+
+juce::Point<float> getCentre(BlockGridComponent& grid, Index index) {
+  return (grid.pointForIndex(index) + grid.getModuleBounds().getCentre()).toFloat();
+}
+
+// Takes a component because a block's mouse functions aren't public.
+void dragBlock(juce::Component& block, juce::Point<int> distance) {
+  const juce::Point<float> start(1.0f, 1.0f);
+  block.mouseDrag(makeDragEvent(block, start, start + distance.toFloat()));
+}
+
+juce::Point<int> getDistance(BlockGridComponent& grid, Index from, Index to) { return grid.pointForIndex(to) - grid.pointForIndex(from); }
+
+void rightClick(juce::Component& block) {
+  block.mouseUp(makeDragEvent(block, { 1.0f, 1.0f }, { 1.0f, 1.0f }, juce::ModifierKeys::rightButtonModifier));
+}
+
+// A click on the grid only counts inside a window, and a real one needs a display.
+struct FakePeer: juce::ComponentPeer {
+  explicit FakePeer(juce::Component& component): ComponentPeer(component, 0) {}
+  void* getNativeHandle() const override { return nullptr; }
+  void setVisible(bool) override {}
+  void setTitle(const juce::String&) override {}
+  void setBounds(const juce::Rectangle<int>&, bool) override {}
+  juce::Rectangle<int> getBounds() const override { return component.getLocalBounds(); }
+  juce::Point<float> localToGlobal(juce::Point<float> position) override { return position; }
+  juce::Point<float> globalToLocal(juce::Point<float> position) override { return position; }
+  void setMinimised(bool) override {}
+  bool isMinimised() const override { return false; }
+  bool isShowing() const override { return true; }
+  void setFullScreen(bool) override {}
+  bool isFullScreen() const override { return false; }
+  void setIcon(const juce::Image&) override {}
+  bool contains(juce::Point<int> position, bool) const override { return component.getLocalBounds().contains(position); }
+  OptionalBorderSize getFrameSizeIfPresent() const override { return {}; }
+  juce::BorderSize<int> getFrameSize() const override { return {}; }
+  bool setAlwaysOnTop(bool) override { return true; }
+  void toFront(bool) override {}
+  void toBehind(ComponentPeer*) override {}
+  bool isFocused() const override { return false; }
+  void grabFocus() override {}
+  void repaint(const juce::Rectangle<int>&) override {}
+  void performAnyPendingRepaintsNow() override {}
+  void setAlpha(float) override {}
+  juce::StringArray getAvailableRenderingEngines() override { return {}; }
+  void textInputRequired(juce::Point<int>, juce::TextInputTarget&) override {}
+};
+
+struct FakeWindow: juce::Component {
+  explicit FakeWindow(juce::Component& content) {
+    setSize(content.getWidth(), content.getHeight());
+    addAndMakeVisible(content);
+    addToDesktop(0);
+  }
+  juce::ComponentPeer* createNewPeer(int, void*) override { return new FakePeer(*this); }
+};
 
 struct GestureListener: BlocksSlider::Listener {
   void sliderAdjusted(BlocksSlider*, float) override {}
@@ -303,6 +370,134 @@ int reloadCheck() {
       auto row = find_connection();
       return row ? &row->bipolarButton : nullptr;
     }, mouse_down, mouse_up);
+  }
+
+  FakeWindow window(*editor);
+  auto& grid = getGrid(*editor);
+  juce::Component& main = *findComponent<gui::MainComponent>(*editor, [](auto&) { return true; });
+  const auto find_osc = [&] { return findBlock(*editor, { 0, 0 }); };
+  const auto find_grid = [&] { return &grid; };
+  const auto down = getDistance(grid, { 0, 0 }, { 0, 1 });
+  const juce::Point<int> outside(0, -2 * down.y);
+  const Action move_down = [&](auto& block) {
+    dragBlock(block, down);
+    mouse_up(block);
+  };
+  const Action move_outside = [&](auto& block) {
+    dragBlock(block, outside);
+    mouse_up(block);
+  };
+  // Around the first block only.
+  const Action start_selection = [&](auto& component) { main.mouseDrag(makeDragEvent(component, { 1.0f, 1.0f }, getCentre(grid, { 0, 0 }))); };
+  const Action end_selection = [&](auto& component) { main.mouseUp(makeDragEvent(component, { 1.0f, 1.0f }, getCentre(grid, { 0, 0 }))); };
+
+  struct Menu {
+    std::string what;
+    int lists, rows;
+    std::function<void()> open;
+    Index choice;
+    bool changes_state;
+  };
+  const auto open_block_menu = [&] { rightClick(*find_osc()); };
+  const auto clickGrid = [&](juce::ModifierKeys button) {
+    const auto position = getCentre(grid, { 2, 1 });
+    main.mouseUp(makeDragEvent(grid, position, position, button));
+  };
+  auto take_choice = [&](int lists, int rows) -> std::function<void(Index)> {
+    auto popup = findComponent<ButtonGrid>(*editor, [&](auto& popup) {
+      return popup.onClick && (int)popup.listBoxes.size() == lists && (rows == 0 || popup.getNumberOfRows() == rows);
+    });
+    if (!popup) return nullptr;
+    // Hiding is animated, which needs the message loop, and a click on the grid only closes a menu that is still shown.
+    popup->getParentComponent()->Component::setVisible(false);
+    // Taken, so that the next menu isn't mistaken for this one.
+    return std::exchange(popup->onClick, nullptr);
+  };
+  const Menu menus[] = {
+    { "deleting a block from its menu", 1, 2, open_block_menu, { 0, 1 }, true },
+    { "copying a block from its menu", 1, 2, open_block_menu, { 0, 0 }, false },
+    { "adding a block", 2, 0, [&] { clickGrid(juce::ModifierKeys::leftButtonModifier); }, { 0, 0 }, true },
+    { "pasting a block", 1, 1, [&] {
+      open_block_menu();
+      if (auto copy = take_choice(1, 2)) copy({ 0, 0 });
+      clickGrid(juce::ModifierKeys::rightButtonModifier);
+    }, { 0, 0 }, true }
+  };
+  auto open_menu = [&](const Menu& menu) {
+    load(plugin, modulated);
+    menu.open();
+    return take_choice(menu.lists, menu.rows);
+  };
+
+  // First without a load here too.
+  auto use = [&](const std::string& what, const std::function<juce::Component*()>& find, const Action& press, const Action& release, const std::function<bool()>& worked) {
+    load(plugin, modulated);
+    auto held = find();
+    if (!held) return check(what, "the editor doesn't have it");
+    press(*held);
+    release(*held);
+    if (!worked()) check(what, "nothing happened");
+    check(what, compare(plugin, *editor));
+  };
+  use("moving a block", find_osc, mouse_down, move_down, [&] { return plugin.getBlock2({ 0, 1 }) != nullptr; });
+  use("dragging a block off the grid", find_osc, mouse_down, move_outside, [&] { return plugin.getBlocks().empty(); });
+  use("clicking a block", find_osc, mouse_down, mouse_up, [&] { return find_osc()->isSelected; });
+  use("selecting a block by dragging around it", find_grid, start_selection, end_selection, [&] { return find_osc()->isSelected; });
+
+  for (auto& menu : menus) {
+    auto choose = open_menu(menu);
+    if (!choose) {
+      check(menu.what, "the menu didn't open");
+      continue;
+    }
+    const auto before = getState(plugin);
+    choose(menu.choice);
+    if ((getState(plugin) != before) != menu.changes_state) check(menu.what, menu.changes_state ? "nothing happened" : "it changed the state");
+    check(menu.what, compare(plugin, *editor));
+  }
+
+  const auto add_modulator = [&] { findComponent<ModulatorsSideMenu>(*editor, [](auto&) { return true; })->on_added_modulator_(0); };
+  load(plugin, modulated);
+  const auto modulators = plugin.getModulators2().size();
+  add_modulator();
+  if (plugin.getModulators2().size() != modulators + 1) check("adding a modulator", "nothing happened");
+
+  // The new state has the same blocks, or one where the block moves to, or none.
+  for (auto& to : { modulated, states[0], states[2] }) {
+    holdDuringLoad("moving a block", to, find_osc, mouse_down, move_down);
+    holdDuringLoad("dropping a block", to, find_osc, [&](auto& block) {
+      mouse_down(block);
+      dragBlock(block, down);
+    }, mouse_up);
+    holdDuringLoad("dragging a block off the grid", to, find_osc, mouse_down, move_outside);
+    holdDuringLoad("clicking a block", to, find_osc, mouse_down, mouse_up);
+    // This also selects it.
+    holdDuringLoad("right-clicking a block", to, find_osc, mouse_down, rightClick);
+    holdDuringLoad("selecting a block by dragging around it", to, find_grid, start_selection, end_selection);
+
+    // Only before the editor has caught up. After that, adding to the new state is what a menu that is still open should do.
+    for (auto& menu : menus) {
+      const std::string when = menu.what + " before the editor shows a load";
+      auto choose = open_menu(menu);
+      if (!choose) {
+        check(when, "the menu didn't open");
+        continue;
+      }
+      plugin.setStateInformation(to.data(), (int)to.size());
+      const auto loaded = getState(plugin);
+      choose(menu.choice);
+      reloadEditor(plugin);
+      check(when, compare(plugin, *editor));
+      if (getState(plugin) != loaded) check(when, "it changed the state that was loaded");
+    }
+
+    const std::string adding = "adding a modulator before the editor shows a load";
+    load(plugin, modulated);
+    plugin.setStateInformation(to.data(), (int)to.size());
+    const auto loaded = getState(plugin);
+    add_modulator();
+    reloadEditor(plugin);
+    if (getState(plugin) != loaded) check(adding, "it changed the state that was loaded");
   }
   load(plugin, states[2]);
 
