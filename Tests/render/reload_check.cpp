@@ -178,6 +178,7 @@ int reloadCheck() {
       const auto loaded = getState(plugin);
       if (editor_is_reloaded) reloadEditor(plugin);
       // A load deletes the rows of the lists along with their knobs, and then the mouse holds nothing.
+      if (!knob && type == "osc") check(when, "the load deleted the knob");
       if (knob) {
         const auto module = plugin.getModuleManager().getModule(knob->module_id_);
         const float before = module->getParameter(parameter)->value;
