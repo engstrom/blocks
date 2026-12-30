@@ -760,7 +760,8 @@ void MainComponent::loadState(Preset preset) {
 
   ui_layer_.setConnections(delegate->getModulations());
   ui_layer_.setModulators(delegate->getModulators2());
-  ui_layer_.preset_button_.content.label.setText(preset.name, dontSendNotification);
+  // Otherwise it still says "empty". States saved by older versions have no name.
+  if (!preset.name.empty()) ui_layer_.preset_button_.content.label.setText(preset.name, dontSendNotification);
 
   for (auto block : blocks) block->animate();
 }

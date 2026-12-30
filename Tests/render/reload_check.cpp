@@ -1,6 +1,6 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
-// a list, while a menu is open, or just before the new preset button is pressed.
+// a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name.
 
 #include "reload_check.h"
 #include "player.h"
@@ -41,6 +41,12 @@ std::string makeModulatedState(const std::string& target, const std::string& par
   player.plugin.editorAddedModulator2("lfo");
   player.plugin.editorAddedModulator2("envelope");
   player.plugin.editorConnectedModulation(0, target, parameter);
+  return getState(player.plugin);
+}
+
+std::string makeNamedState() {
+  Player player({}, 44100.0);
+  player.plugin.editorChangedPreset(0);
   return getState(player.plugin);
 }
 
@@ -184,6 +190,10 @@ void turn(BlocksSlider& slider) {
   knob.setValue(knob.getValue() == knob.getMinimum() ? knob.getMaximum() : knob.getMinimum(), juce::sendNotificationSync);
 }
 
+juce::String getShownName(juce::Component& editor) {
+  return findComponent<UILayer>(editor, [](auto&) { return true; })->preset_button_.content.label.getText();
+}
+
 // The plugin does this from the message loop, which doesn't run here. It inherits AsyncUpdater privately, which only a C cast ignores.
 void reloadEditor(PluginProcessor& plugin) { ((juce::AsyncUpdater&)plugin).handleUpdateNowIfNeeded(); }
 
@@ -220,6 +230,11 @@ int reloadCheck() {
     if (error.empty()) return;
     std::cout << "reload-check: FAIL, " << when << ": " << error << std::endl;
     failed = 1;
+  };
+
+  auto checkName = [&](const std::string& when, juce::Component& editor, const juce::String& expected) {
+    const auto shown = getShownName(editor);
+    if (shown != expected) check(when, "the preset's name is \"" + shown.toStdString() + "\" instead of \"" + expected.toStdString() + "\"");
   };
 
   Player player(states[0], 44100.0);
@@ -502,10 +517,11 @@ int reloadCheck() {
 
   // The synth has the load already, and the editor has it or not.
   auto& layer = *findComponent<UILayer>(*editor, [](auto&) { return true; });
+  const auto named = makeNamedState();
   for (bool editor_is_reloaded : { false, true }) {
     const std::string when = std::string("pressing the new preset button ") + (editor_is_reloaded ? "after a load" : "before the editor shows a load");
     load(plugin, modulated);
-    plugin.setStateInformation(modulated.data(), (int)modulated.size());
+    plugin.setStateInformation(named.data(), (int)named.size());
     if (editor_is_reloaded) reloadEditor(plugin);
     layer.newPresetButton.on_click_();
     if (!plugin.getBlocks().empty() || !plugin.getModulators2().empty() || !plugin.getModulations().empty()) check(when, "the synth isn't empty");
@@ -514,10 +530,43 @@ int reloadCheck() {
     // The editor ignores this until it's up to date.
     add_modulator();
     if (plugin.getModulators2().size() != 1) check(when, "a modulator can't be added");
-    const auto name = layer.preset_button_.content.label.getText();
+    checkName(when, *editor, "empty");
     reloadEditor(plugin);
     check(when, compare(plugin, *editor));
-    if (layer.preset_button_.content.label.getText() != name) check(when, "the preset's name changed when the editor caught up");
+    checkName(when + ", once the editor caught up", *editor, "empty");
+    load(plugin, getState(plugin));
+    checkName(when + " and loading the state saved after it", *editor, "empty");
+  }
+
+  {
+    Player named_player({}, 44100.0);
+    auto& named_plugin = named_player.plugin;
+    std::unique_ptr<juce::AudioProcessorEditor> named_editor(named_plugin.createEditorIfNeeded());
+    checkName("opening the editor without a preset", *named_editor, "empty");
+    findComponent<UILayer>(*named_editor, [](auto&) { return true; })->preset_button_.on_arrow_click_(true);
+    const auto name = getShownName(*named_editor);
+    if (name.isEmpty() || name == "empty") check("choosing a preset", "the editor doesn't show its name");
+
+    const auto before = getState(named_plugin);
+    named_plugin.editorAdjustedColumn("level", 0, 0.25f);
+    if (getState(named_plugin) == before) check("changing a preset", "the state didn't change");
+    load(named_plugin, before);
+    checkName("undoing a change to a preset", *named_editor, name);
+    named_plugin.prepareToPlay(44100.0, kBlockSize);
+    reloadEditor(named_plugin);
+    checkName("preparing the plugin again", *named_editor, name);
+    // As the plugin wrappers do when a host closes the window.
+    named_plugin.editorBeingDeleted(named_editor.get());
+    named_editor.reset();
+    named_editor.reset(named_plugin.createEditorIfNeeded());
+    checkName("opening the editor again", *named_editor, name);
+
+    // As a host opens a project.
+    Player restored(before, 44100.0);
+    std::unique_ptr<juce::AudioProcessorEditor> restored_editor(restored.plugin.createEditorIfNeeded());
+    checkName("opening the editor after restoring a state", *restored_editor, name);
+    load(restored.plugin, states[0]);
+    checkName("loading a state without a name", *restored_editor, "empty");
   }
   load(plugin, states[2]);
 
