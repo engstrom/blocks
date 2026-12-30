@@ -465,6 +465,7 @@ void PluginProcessor::editorDisconnectedModulation(int index) {
 Preset PluginProcessor::editorChangedPreset(int index) {
   if (index == -1) {
     clear();
+    dropQueuedRefresh();
     current_preset_index_ = -1;
     return Preset();
   }
@@ -564,19 +565,19 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   }
 
   block_updates_++;
-  {
-    const std::lock_guard<std::mutex> lock(editor_preset_lock_);
-    if (notify_editor) {
-      editor_preset_ = preset;
-      // Again, because the editor may have caught up with an earlier load during this one.
-      is_editor_outdated_ = true;
-      triggerAsyncUpdate();
-    } else {
-      // A refresh queued by an earlier host load would overwrite the preset the editor just chose.
-      editor_preset_.reset();
-      is_editor_outdated_ = false;
-    }
-  }
+  if (!notify_editor) return dropQueuedRefresh();
+  const std::lock_guard<std::mutex> lock(editor_preset_lock_);
+  editor_preset_ = preset;
+  // Again, because the editor may have caught up with an earlier load during this one.
+  is_editor_outdated_ = true;
+  triggerAsyncUpdate();
+}
+
+// A refresh queued by an earlier host load would overwrite the preset the editor just chose.
+void PluginProcessor::dropQueuedRefresh() {
+  const std::lock_guard<std::mutex> lock(editor_preset_lock_);
+  editor_preset_.reset();
+  is_editor_outdated_ = false;
 }
 
 // Hosts can restore state off the message thread, so the editor is only touched from here.

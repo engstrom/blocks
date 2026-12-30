@@ -144,6 +144,7 @@ private:
   MidiKeyboardState keyboard_state_;
   PresetManager preset_manager_;
   void loadPreset(Preset preset, bool notify_editor = true);
+  void dropQueuedRefresh();
   void handleAsyncUpdate() override;
   std::mutex editor_preset_lock_;
   std::optional<Preset> editor_preset_;
