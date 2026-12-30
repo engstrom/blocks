@@ -192,6 +192,28 @@ std::string checkListWithReusedFile() {
   return listPresets(manager) == listPresets(PresetManager(folder.presets)) ? "" : "the one whose file was reused is still in the list";
 }
 
+// macOS lists a file with one character for "e" and its accent also when they're two in the preset's name.
+std::string checkListWithCombiningAccent() {
+  TemporaryFolder folder;
+  return saveRepeatedly(folder.presets, "cafe\xcc\x81");
+}
+
+// What couldn't be saved is only in the list, so another preset that would have gone in the same file can't replace it.
+std::string checkListWithFailedSaves() {
+  TemporaryFolder folder;
+  PresetManager manager(folder.presets);
+  folder.presets.getParentDirectory().create();
+  auto expected = listPresets(manager);
+  expected.push_back({ "a/b", 2 });
+  expected.push_back({ "ab", 3 });
+  std::sort(expected.begin(), expected.end());
+  manager.save(makePreset("a/b", 1));
+  manager.save(makePreset("a/b", 2));
+  manager.save(makePreset("ab", 3));
+  if (folder.presets.exists()) return "the saves didn't fail";
+  return listPresets(manager) == expected ? "" : "it doesn't have the newest version of each preset";
+}
+
 // A host's state has only a preset's name, so the first one with the name is taken for it.
 std::string checkListOrder() {
   TemporaryFolder folder;
@@ -257,6 +279,8 @@ int presetFileCheck() {
     { "the list, with copies the user made", checkListWithCopy },
     { "the list, with a file the user deleted", checkListWithDeletedFile },
     { "the list, with a file another preset has now", checkListWithReusedFile },
+    { "the list, with a combining accent in a name", checkListWithCombiningAccent },
+    { "the list, after saves that failed", checkListWithFailedSaves },
     { "the order of the list", checkListOrder },
 #if !JUCE_WINDOWS
     { "a full disk", checkFullDisk },
