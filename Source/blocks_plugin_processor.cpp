@@ -186,7 +186,7 @@ void PluginProcessor::prepareToPlay(double sample_rate, int buffer_size) {
   }
   engine_->updateAllModulationSwitches();
   midi_manager_->setSampleRate(sample_rate);
-  // Not the first time: loading again would change how the preset sounds, and what's loaded has the new sample rate already.
+  // Not the first time, because loading a preset twice changes how it sounds.
   if (engine_prepared_) {
     if (auto preset = preset_manager_.stringToPreset(getStateString())) loadPreset(*preset);
   }
