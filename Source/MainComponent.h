@@ -237,6 +237,9 @@ struct MainComponent::Delegate {
   virtual std::vector<std::shared_ptr<model::Connection>> getModulations() = 0;
   virtual const vital::StatusOutput* editorRequestsStatusOutput(std::string name) = 0;
 
+  // True from when a host loads a state until the editor shows it, unless loads on two threads overlap. What the editor shows until then can be gone.
+  virtual bool isEditorOutdated() = 0;
+
   virtual ~Delegate() = default;
 };
 }

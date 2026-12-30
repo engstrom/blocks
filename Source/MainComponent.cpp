@@ -656,6 +656,9 @@ void MainComponent::updateInspectorModulationIndicators() {
 }
 
 void MainComponent::clear() {
+  // Deleting the row that the mouse drags means that the drag never ends by itself.
+  if (modulator_drag_mode_) exitModulatorDragMode();
+
   copied_blocks_ = {};
   currently_selected_items_ = {};
   focused_grid_item_ = nullptr;
@@ -673,13 +676,13 @@ void MainComponent::clear() {
   tab_grid_.clear();
 
   ui_layer_.preset_button_.content.label.setText("empty", dontSendNotification);
-  ui_layer_.setConnections(delegate->getModulations());
-  ui_layer_.setModulators(delegate->getModulators2());
+  ui_layer_.replaceRows(delegate->getModulations(), delegate->getModulators2());
   column_controls_.reset();
   resetDownFlowingDots();
 }
 
 void MainComponent::modulationConnectionBipolarPressed(ConnectionComponent* component, bool bipolar) {
+  if (delegate->isEditorOutdated()) return;
   auto index = ui_layer_.connections_.indexOfModulationConnection(component->getParentComponent());
   delegate->editorChangedModulationPolarity(index, bipolar);
 
@@ -699,6 +702,7 @@ void MainComponent::modulationConnectionBipolarPressed(ConnectionComponent* comp
 }
 
 void MainComponent::connectionDeleted(ConnectionComponent* component) {
+  if (delegate->isEditorOutdated()) return;
   auto connection = delegate->getModulations()[component->row];
   if (focused_grid_item_) {
     // auto focused = delegate->getBlock2(focused_grid_item_->index);
@@ -759,6 +763,7 @@ void MainComponent::loadState(Preset preset) {
 
 void MainComponent::modulatorIsDragging(ModulatorComponent* modulator_component, const MouseEvent& event) {
   updateDotPosition(event.getEventRelativeTo(this).getPosition());
+  if (delegate->isEditorOutdated()) return;
   modulation_state_manager_.process(modulator_component, event);
 }
 
@@ -876,6 +881,7 @@ void MainComponent::enterModulatorDragMode(Colour colour) {
 }
 
 void MainComponent::modulatorRemoved(ModulatorComponent* component) {
+  if (delegate->isEditorOutdated()) return;
   ui_layer_.modulators_.modulators_list_model_.remove(component->row);
   ui_layer_.modulators_.listBox.updateContent();
 
@@ -1112,6 +1118,7 @@ bool MainComponent::keyPressed(const KeyPress& key, Component* originatingCompon
 }
 
 void MainComponent::sliderAdjusted(BlocksSlider* slider, float value) {
+  if (delegate->isEditorOutdated()) return;
   delegate->editorAdjustedParameter(slider->module_id_, slider->parameter_name_, value);
 
   if (slider->module_id_.type == "osc" && slider->parameter_name_ == "wave") {

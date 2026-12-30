@@ -17,6 +17,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <atomic>
 #include <mutex>
 
 #include "vital/common/synth_base.h"
@@ -124,6 +125,7 @@ public:
   std::vector<std::shared_ptr<model::Module>> getModulators2() override;
   // juce::Array<std::shared_ptr<Modulation>> getConnectionsOfSource(std::shared_ptr<Module> source) override;
   std::vector<std::shared_ptr<model::Connection>> getModulations() override;
+  bool isEditorOutdated() override { return is_editor_outdated_; }
 
   std::pair<float, float> editorRequestsModulatorValue(Index moduleIndex, int parameterIndex, int modulatorIndex) override;
   std::pair<float, float> editorRequestsModulatorValue(int modulationConnectionIndex) override;
@@ -145,6 +147,7 @@ private:
   void handleAsyncUpdate() override;
   std::mutex editor_preset_lock_;
   std::optional<Preset> editor_preset_;
+  std::atomic<bool> is_editor_outdated_ = false;
   void setValue(std::string module_id, std::string parameter, float value);
   std::string getStateString();
 

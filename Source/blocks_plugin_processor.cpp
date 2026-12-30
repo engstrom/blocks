@@ -475,6 +475,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
 }
 
 void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
+  if (notify_editor) is_editor_outdated_ = true;
   const ScopedPause pause(*this);
   engine_->allSoundsOff();
   clear();
@@ -567,10 +568,13 @@ void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
     const std::lock_guard<std::mutex> lock(editor_preset_lock_);
     if (notify_editor) {
       editor_preset_ = preset;
+      // Again, because the editor may have caught up with an earlier load during this one.
+      is_editor_outdated_ = true;
       triggerAsyncUpdate();
     } else {
       // A refresh queued by an earlier host load would overwrite the preset the editor just chose.
       editor_preset_.reset();
+      is_editor_outdated_ = false;
     }
   }
 }
@@ -581,6 +585,7 @@ void PluginProcessor::handleAsyncUpdate() {
   {
     const std::lock_guard<std::mutex> lock(editor_preset_lock_);
     preset.swap(editor_preset_);
+    is_editor_outdated_ = false;
   }
   if (!preset) return;
   if (auto editor = dynamic_cast<PluginEditor*>(getActiveEditor())) editor->mainComponent.loadState(*preset);
