@@ -475,7 +475,7 @@ int reloadCheck() {
     holdDuringLoad("right-clicking a block", to, find_osc, mouse_down, rightClick);
     holdDuringLoad("selecting a block by dragging around it", to, find_grid, start_selection, end_selection);
 
-    // Only before the editor has caught up, since a menu that is still open then acts on the new state.
+    // Only before the editor has caught up. After that, adding to the new state is what a menu that is still open should do.
     for (auto& menu : menus) {
       const std::string when = menu.what + " before the editor shows a load";
       auto choose = open_menu(menu);
