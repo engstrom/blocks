@@ -1,6 +1,6 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
-// a list, or while a menu is open.
+// a list, while a menu is open, or just before the new preset button is pressed.
 
 #include "reload_check.h"
 #include "player.h"
@@ -498,6 +498,26 @@ int reloadCheck() {
     add_modulator();
     reloadEditor(plugin);
     if (getState(plugin) != loaded) check(adding, "it changed the state that was loaded");
+  }
+
+  // The synth has the load already, and the editor has it or not.
+  auto& layer = *findComponent<UILayer>(*editor, [](auto&) { return true; });
+  for (bool editor_is_reloaded : { false, true }) {
+    const std::string when = std::string("pressing the new preset button ") + (editor_is_reloaded ? "after a load" : "before the editor shows a load");
+    load(plugin, modulated);
+    plugin.setStateInformation(modulated.data(), (int)modulated.size());
+    if (editor_is_reloaded) reloadEditor(plugin);
+    layer.newPresetButton.on_click_();
+    if (!plugin.getBlocks().empty() || !plugin.getModulators2().empty() || !plugin.getModulations().empty()) check(when, "the synth isn't empty");
+    check(when, compare(plugin, *editor));
+    if (findHandle(*editor, "lfo") || findHandle(*editor, "envelope")) check(when, "the editor still shows a modulator");
+    // The editor ignores this until it's up to date.
+    add_modulator();
+    if (plugin.getModulators2().size() != 1) check(when, "a modulator can't be added");
+    const auto name = layer.preset_button_.content.label.getText();
+    reloadEditor(plugin);
+    check(when, compare(plugin, *editor));
+    if (layer.preset_button_.content.label.getText() != name) check(when, "the preset's name changed when the editor caught up");
   }
   load(plugin, states[2]);
 
