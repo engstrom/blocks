@@ -181,6 +181,28 @@ std::string checkListWithDeletedFile() {
   return listPresets(manager) == listPresets(PresetManager(folder.presets)) ? "" : "the deleted one is still in the list";
 }
 
+// "a/b" and "ab" both go in "ab.blocks" when it's free.
+std::string checkListWithReusedFile() {
+  TemporaryFolder folder;
+  PresetManager manager(folder.presets);
+  manager.save(makePreset("a/b", 1));
+  folder.presets.getChildFile("ab.blocks").deleteFile();
+  manager.save(makePreset("ab", 2));
+  manager.save(makePreset("a/b", 3));
+  return listPresets(manager) == listPresets(PresetManager(folder.presets)) ? "" : "the one whose file was reused is still in the list";
+}
+
+// A host's state has only a preset's name, so the first one with the name is taken for it.
+std::string checkListOrder() {
+  TemporaryFolder folder;
+  PresetManager manager(folder.presets);
+  const auto name = manager.presets.at(0).name;
+  manager.save(makePreset(name, 100));
+  auto index = manager.save(makePreset(name, 101));
+  if (index != 0 || manager.presets[0].blocks[0].length != 101) return "the saved preset isn't before the built-in ones";
+  return {};
+}
+
 #if !JUCE_WINDOWS
 // A limit on the size of files stands in for a full disk.
 std::string checkFullDisk() {
@@ -234,6 +256,8 @@ int presetFileCheck() {
     { "the list, with a built-in preset's name", checkListWithBuiltIn },
     { "the list, with copies the user made", checkListWithCopy },
     { "the list, with a file the user deleted", checkListWithDeletedFile },
+    { "the list, with a file another preset has now", checkListWithReusedFile },
+    { "the order of the list", checkListOrder },
 #if !JUCE_WINDOWS
     { "a full disk", checkFullDisk },
 #endif
