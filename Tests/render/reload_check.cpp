@@ -1,6 +1,7 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
-// a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name.
+// a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name, and loads
+// before playback is prepared.
 
 #include "reload_check.h"
 #include "player.h"
@@ -569,6 +570,39 @@ int reloadCheck() {
     checkName("loading a state without a name", *restored_editor, "empty");
   }
   load(plugin, states[2]);
+
+  // A host can restore a project, open the editor and save again without ever playing it.
+  for (auto& state : { modulated, named }) {
+    const std::string when = "restoring a state before playback is prepared";
+    Player prepared(state, 44100.0);
+    const auto expected = getState(prepared.plugin);
+    std::unique_ptr<juce::AudioProcessor> owned(createPluginFilter());
+    auto& unprepared = dynamic_cast<PluginProcessor&>(*owned);
+    unprepared.setStateInformation(state.data(), (int)state.size());
+    if (getState(unprepared) != expected) check(when, "saving again gives another state");
+    std::unique_ptr<juce::AudioProcessorEditor> its_editor(unprepared.createEditorIfNeeded());
+    if (unprepared.getBlocks().empty()) check(when, "the synth is empty");
+    check(when, compare(unprepared, *its_editor));
+
+    unprepared.editorAdjustedColumn("level", 0, 0.25f);
+    const auto changed = getState(unprepared);
+    if (changed == expected) check(when, "changing it did nothing");
+    unprepared.prepareToPlay(44100.0, kBlockSize);
+    reloadEditor(unprepared);
+    if (getState(unprepared) != changed) check(when, "preparing playback lost a change");
+    check(when + " and then preparing it", compare(unprepared, *its_editor));
+  }
+
+  for (int preset : { -1, 0 }) {
+    const std::string when = preset < 0 ? "starting a new preset before playback is prepared" : "choosing a preset before playback is prepared";
+    std::unique_ptr<juce::AudioProcessor> owned(createPluginFilter());
+    auto& unprepared = dynamic_cast<PluginProcessor&>(*owned);
+    unprepared.setStateInformation(modulated.data(), (int)modulated.size());
+    unprepared.editorChangedPreset(preset);
+    const auto chosen = getState(unprepared);
+    unprepared.prepareToPlay(44100.0, kBlockSize);
+    if (getState(unprepared) != chosen) check(when, "preparing it brought back the host's state");
+  }
 
   // The next modulation made is the one that the knob belonged to.
   plugin.editorAddedBlock2("osc", { 0, 0 });

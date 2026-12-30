@@ -137,7 +137,6 @@ private:
   int current_preset_index_ = -1;
   std::atomic<int> block_updates_ = 0;
   bool engine_prepared_ = false;
-  std::optional<Preset> pending_preset_;
 
   ValueBridge* bypass_parameter_;
   double last_seconds_time_;
