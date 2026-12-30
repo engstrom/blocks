@@ -12,24 +12,28 @@
 #include "model/PresetInfo.h"
 #include "BinaryData.h"
 #include <memory>
+#include <optional>
 
 class PresetCoder;
 class PresetManager {
 private:
   File presetsDirectory;
   std::unique_ptr<PresetCoder> coder;
+
+  Array<File> findPresetFiles() const;
+  std::optional<Preset> readPresetFile(const File& file) const;
+  File getFileToSaveTo(const std::string& name) const;
 public:
   std::vector<Preset> presets;
-  PresetManager();
+  explicit PresetManager(File directory = getUserPresetsDirectory());
   ~PresetManager();
 
   void save(Preset presetData);
 
   void loadPresetsDirectory();
-  void setPresetsDirectory();
+  static File getUserPresetsDirectory();
   void loadStockPresets();
-  void createAndSavePresetFile(std::string& name, const std::string& presetJson) const;
-  void removePreset(std::string& name);
+  void removePreset(const std::string& name);
 
   std::string presetToString(Preset preset);
   std::optional<Preset> stringToPreset(std::string preset);

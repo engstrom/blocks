@@ -57,6 +57,7 @@ if [ "$mode" != "--bless" ]; then
   "$renderer" modulation-check || failed=1
   "$renderer" modulatable-check || failed=1
   "$renderer" paste-check || failed=1
+  "$renderer" preset-file-check || failed=1
   "$renderer" limit-check || failed=1
   "$renderer" unknown-check || failed=1
   "$renderer" reload-check || failed=1

@@ -14,8 +14,7 @@
 std::string PresetManager::presetToString(Preset presetData) { return coder->encode(presetData); }
 std::optional<Preset> PresetManager::stringToPreset(std::string preset) { return coder->decode(preset); }
 
-PresetManager::PresetManager(): coder(std::make_unique<PresetCoder>()) {
-  setPresetsDirectory();
+PresetManager::PresetManager(File directory): presetsDirectory(std::move(directory)), coder(std::make_unique<PresetCoder>()) {
   loadPresetsDirectory();
   loadStockPresets();
 }
@@ -23,26 +22,28 @@ PresetManager::PresetManager(): coder(std::make_unique<PresetCoder>()) {
 // Defined here, where PresetCoder is complete, so unique_ptr can delete it.
 PresetManager::~PresetManager() = default;
 
-void PresetManager::setPresetsDirectory() {
+File PresetManager::getUserPresetsDirectory() {
   File homeDirectory = File::getSpecialLocation(File::userHomeDirectory);
-  presetsDirectory = homeDirectory.getChildFile("Music").getChildFile("blocks").getChildFile("Presets");
+  return homeDirectory.getChildFile("Music").getChildFile("blocks").getChildFile("Presets");
 }
 
 void PresetManager::loadPresetsDirectory() {
-  auto files = presetsDirectory.findChildFiles(2, false);
+  for (auto& file : findPresetFiles())
+    if (auto preset = readPresetFile(file)) presets.push_back(*preset);
+}
 
-  for (auto file : files) {
-    if (file.getFileExtension() != ".blocks") continue;
+Array<File> PresetManager::findPresetFiles() const {
+  auto files = presetsDirectory.findChildFiles(File::findFiles, false);
+  files.removeIf([](const File& file) { return file.getFileExtension() != ".blocks"; });
+  return files;
+}
 
-    auto stringFile = file.loadFileAsString().toStdString();
-    if (stringFile == "") continue;
-
-    try {
-      if (auto preset = coder->decode(stringFile))
-        presets.push_back(*preset);
-    } catch (const std::exception& e) {
-      DBG("Error decoding " + file.getFullPathName());
-    }
+std::optional<Preset> PresetManager::readPresetFile(const File& file) const {
+  try {
+    return coder->decode(file.loadFileAsString().toStdString());
+  } catch (const std::exception& e) {
+    DBG("Error decoding " + file.getFullPathName());
+    return {};
   }
 }
 
@@ -67,27 +68,33 @@ void PresetManager::loadStockPresets() {
 }
 
 void PresetManager::save(Preset presetData) {
-  removePreset(presetData.name);
-
   auto jsonPreset = coder->encode(presetData);
-  createAndSavePresetFile(presetData.name, jsonPreset);
+  presetsDirectory.createDirectory();
+  getFileToSaveTo(presetData.name).replaceWithText(jsonPreset);
 
+  removePreset(presetData.name);
   if (auto preset = coder->decode(jsonPreset))
     presets.push_back(*preset);
 }
 
-void PresetManager::removePreset(std::string& name) {
+void PresetManager::removePreset(const std::string& name) {
   for (int i = 0; i < presets.size(); i++) {
     if (presets[i].name == name) {
-      presetsDirectory.getChildFile(name).withFileExtension("blocks").deleteFile();
       presets.erase(presets.begin() + i);
       break;
     }
   }
 }
 
-void PresetManager::createAndSavePresetFile(std::string& name, const std::string& presetJson) const {
-  auto newFile = presetsDirectory.getChildFile(name).withFileExtension("blocks");
-  newFile.create();
-  newFile.appendText(presetJson);
+// A file's name can't tell which preset is in it: some characters aren't allowed there, and "Foo" and "foo" are one file on
+// macOS and Windows. Another instance may also have saved since this one started, so this looks in the files themselves.
+File PresetManager::getFileToSaveTo(const std::string& name) const {
+  for (auto& file : findPresetFiles()) {
+    auto preset = readPresetFile(file);
+    if (preset && preset->name == name) return file;
+  }
+
+  // JUCE takes a path that starts with ~ to be outside the folder.
+  auto fileName = File::createLegalFileName(name).removeCharacters("~");
+  return presetsDirectory.getNonexistentChildFile(fileName, ".blocks");
 }
