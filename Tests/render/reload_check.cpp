@@ -639,12 +639,16 @@ int reloadCheck() {
 
       // There can't be a folder where there's a file.
       root.create();
+      its_layer.saveButton.on_click_();
       // As when it has opened, which takes an animation that doesn't run here. Closing it turns this off.
       popup.setInterceptsMouseClicks(true, true);
       save("mine");
       checkName("a save that failed", *its_editor, shown);
       if (popup.getError().isEmpty()) check("a save that failed", "nothing says so");
       if (!isOpen()) check("a save that failed", "the popup closed");
+      if (popup.textEditor.getText() != "mine") check("a save that failed", "the typed name is gone");
+      if (popup.textEditor.getHeight() <= 0 || popup.textEditor.getBottom() > SavePopup::rowHeight || popup.getHeight() <= SavePopup::rowHeight)
+        check("a save that failed", "there's no room for the message below the name");
       if (getState(saving) != before) check("a save that failed", "the state changed");
       if (saving.editorRequestsPresetNames() != list) check("a save that failed", "the list of presets changed");
 
