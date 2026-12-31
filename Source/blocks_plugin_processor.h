@@ -34,7 +34,7 @@ class PluginProcessor: public SynthBase, public juce::AudioProcessor, public Val
 public:
   static constexpr int kSetProgramWaitMilliseconds = 500;
 
-  PluginProcessor();
+  explicit PluginProcessor(File presets_directory = PresetManager::getUserPresetsDirectory());
   virtual ~PluginProcessor();
 
   SynthGuiInterface* getGuiInterface() override;
@@ -97,7 +97,7 @@ public:
   void editorChangedModulationPolarity(int index, bool bipolar) override;
   void editorDisconnectedModulation(int index) override;
   void editorDisconnectedModulation(ID source_id, std::string target_name, std::string parameter) override;
-  void editorSavedPreset(std::string name) override;
+  bool editorSavedPreset(std::string name) override;
   void editorConnectedModulation(int modulatorIndex, std::string target_name, std::string parameter) override;
   void editorChangedBlockLength(Index index, int length) override;
   void editorAdjustedModulator(std::string parameter_name, int modulator, float value) override;

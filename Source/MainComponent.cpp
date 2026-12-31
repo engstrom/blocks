@@ -155,7 +155,10 @@ void MainComponent::setupListeners() {
     if (name.isEmpty()) return;
     if (!hasTabs && !hasModulators && !hasBlocks) return;
 
-    delegate->editorSavedPreset(name.toStdString());
+    if (!delegate->editorSavedPreset(name.toStdString())) {
+      save_popup_.showError("Couldn't write to the presets folder");
+      return;
+    }
     ui_layer_.preset_button_.content.label.setText(name, dontSendNotification);
     ui_layer_.preset_button_.setStrings(delegate->editorRequestsPresetNames());
     save_popup_.setVisible(false);
@@ -180,7 +183,7 @@ void MainComponent::setupListeners() {
   ui_layer_.saveButton.on_click_ = [this]() {
     this->dark_background_.setVisible(true);
     this->dark_background_.toFront(true);
-    this->save_popup_.setBounds(0, 0, 210, 37);
+    this->save_popup_.setBounds(0, 0, 210, SavePopup::rowHeight);
 
     int y = this->getHeight() / 12;
     this->save_popup_.setCentrePosition(ui_layer_.saveButton.getBounds().getCentre().x, y);

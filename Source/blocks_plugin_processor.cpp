@@ -25,7 +25,7 @@
 #include <map>
 #include <set>
 
-PluginProcessor::PluginProcessor(): juce::AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)), SynthGuiInterface(this, false) {
+PluginProcessor::PluginProcessor(File presets_directory): juce::AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)), SynthGuiInterface(this, false), preset_manager_(std::move(presets_directory)) {
 
   // for getVoiceHandler()->column_nodes_
   for (auto column_control : synth_->getModuleManager().pool.column_controls_) {
@@ -740,11 +740,14 @@ void PluginProcessor::editorChangedBlockLength(Index index, int length) {
   // }
 }
 
-void PluginProcessor::editorSavedPreset(std::string name) {
+bool PluginProcessor::editorSavedPreset(std::string name) {
   auto columns = getModuleManager().pool.column_controls_;
   auto info = Preset::create(name, getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
-  current_preset_index_ = preset_manager_.save(info);
+  auto index = preset_manager_.save(info);
+  if (!index) return false;
+  current_preset_index_ = *index;
   setPresetName(name);
+  return true;
 }
 
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index moduleIndex, int parameterIndex, int modulatorIndex) {

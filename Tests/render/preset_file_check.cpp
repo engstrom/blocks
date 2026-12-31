@@ -198,20 +198,14 @@ std::string checkListWithCombiningAccent() {
   return saveRepeatedly(folder.presets, "cafe\xcc\x81");
 }
 
-// What couldn't be saved is only in the list, so another preset that would have gone in the same file can't replace it.
-std::string checkListWithFailedSaves() {
+std::string checkListWithFailedSave() {
   TemporaryFolder folder;
   PresetManager manager(folder.presets);
+  // There can't be a folder where there's a file.
   folder.presets.getParentDirectory().create();
-  auto expected = listPresets(manager);
-  expected.push_back({ "a/b", 2 });
-  expected.push_back({ "ab", 3 });
-  std::sort(expected.begin(), expected.end());
-  manager.save(makePreset("a/b", 1));
-  manager.save(makePreset("a/b", 2));
-  manager.save(makePreset("ab", 3));
-  if (folder.presets.exists()) return "the saves didn't fail";
-  return listPresets(manager) == expected ? "" : "it doesn't have the newest version of each preset";
+  const auto before = listPresets(manager);
+  if (manager.save(makePreset("bass", 1))) return "it says that it was saved";
+  return listPresets(manager) == before ? "" : "the preset is in the list";
 }
 
 // A host's state has only a preset's name, so the first one with the name is taken for it.
@@ -238,11 +232,13 @@ std::string checkFullDisk() {
   small.rlim_cur = 16;
   auto handler = std::signal(SIGXFSZ, SIG_IGN);
   setrlimit(RLIMIT_FSIZE, &small);
-  manager.save(makePreset("bass", 2));
+  const bool saved = manager.save(makePreset("bass", 2)).has_value();
   setrlimit(RLIMIT_FSIZE, &limit);
   std::signal(SIGXFSZ, handler);
 
+  if (saved) return "it says that it was saved";
   auto wrong = checkPresets(folder.presets, { { "bass", 1 } });
+  if (listPresets(manager) != listPresets(PresetManager(folder.presets))) wrong += "\n  the list has what wasn't saved";
   if (wrong.empty() && folder.countFiles() != 1) return "the unfinished file is still there";
   return wrong;
 }
@@ -280,7 +276,7 @@ int presetFileCheck() {
     { "the list, with a file the user deleted", checkListWithDeletedFile },
     { "the list, with a file another preset has now", checkListWithReusedFile },
     { "the list, with a combining accent in a name", checkListWithCombiningAccent },
-    { "the list, after saves that failed", checkListWithFailedSaves },
+    { "the list, after a save that failed", checkListWithFailedSave },
     { "the order of the list", checkListOrder },
 #if !JUCE_WINDOWS
     { "a full disk", checkFullDisk },
