@@ -368,10 +368,13 @@ std::string shareColors() {
     if (countDifferent(loaded) != kColors) return "some share a color after removing them all";
   }
 
-  load(other.plugin, one_left);
-  if (!add(other.plugin, 1)) return "couldn't add one after loading";
-  if (auto error = colorsOf(other.plugin, loaded); !error.empty()) return "added after loading, " + error;
-  if (countDifferent(loaded) != kColors) return "one added after loading shares a color";
+  // Several times, because one that could get any color would sometimes get the only free one.
+  for (int i = 0; i < 5; i++) {
+    load(other.plugin, one_left);
+    if (!add(other.plugin, 1)) return "couldn't add one after loading";
+    if (auto error = colorsOf(other.plugin, loaded); !error.empty()) return "added after loading, " + error;
+    if (countDifferent(loaded) != kColors) return "one added after loading shares a color";
+  }
 
   auto unknown = nlohmann::json::parse(one_left);
   unknown["modulators"][0]["color"] = kColors;
