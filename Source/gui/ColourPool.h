@@ -12,9 +12,13 @@
 
 #include "gui/ModuleColour.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <array>
 using namespace juce;
 
 class ColourPool {
+public:
+  static constexpr int kSize = 15;
+
 private:
   Colour a = Colour(22, 57, 255);
   Colour b = Colour(22, 255, 199);
@@ -32,20 +36,16 @@ private:
   Colour l = Colour(250, 92, 92);
   Colour o = Colour(255, 237, 41);
 
-  const juce::Array<Colour> colours { a, b, c, d, e, f, g, h, i, j, k, m, n, l, o };
+  const std::array<Colour, kSize> colours { a, b, c, d, e, f, g, h, i, j, k, m, n, l, o };
 
-  juce::Array<int> ids;
+  // How many modulators have each color.
+  std::array<int, kSize> uses_ {};
 
-  inline Colour getColourForId(int id) { return (id == -1) ? getRandom().colour : colours[id]; }
+  bool exists(int id) const { return id >= 0 && id < kSize; }
+  int getRandomId() const;
 public:
-  ColourPool();
-  ModuleColour getRandom();
-
-  inline void retire(int id) {
-    ids.add(id);
-  }
-
-  ModuleColour get(int id) {
-    return id == -1 ? getRandom() : ModuleColour { getColourForId(id), id };
-  }
+  // Takes the color with this ID, or a random one if there's no such color. There are fewer colors than modulators, so
+  // the random one is among those that the fewest modulators have.
+  ModuleColour get(int id);
+  void retire(int id);
 };

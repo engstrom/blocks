@@ -9,22 +9,23 @@
 */
 
 #include "gui/ColourPool.h"
+#include <algorithm>
+#include <vector>
 
-ColourPool::ColourPool() {
-  for (int id = 0; id < colours.size(); id++)
-    ids.add(id);
-
-  for (int index = 0; index < colours.size(); index++) {
-    auto randomId = Random().nextInt(Range(index, colours.size()));
-    ids.swap(index, randomId);
-  }
+int ColourPool::getRandomId() const {
+  const int fewest = *std::min_element(uses_.begin(), uses_.end());
+  std::vector<int> ids;
+  for (int id = 0; id < kSize; id++)
+    if (uses_[id] == fewest) ids.push_back(id);
+  return ids[Random().nextInt((int)ids.size())];
 }
 
-ModuleColour ColourPool::getRandom() {
-  if (ids.isEmpty()) {
-    return { }; // todo: default colour
-  } else {
-    auto id = ids.removeAndReturn(Random().nextInt(ids.size()));
-    return { colours[id], id };
-  }
+ModuleColour ColourPool::get(int id) {
+  if (!exists(id)) id = getRandomId();
+  uses_[id]++;
+  return { colours[id], id };
+}
+
+void ColourPool::retire(int id) {
+  if (exists(id) && uses_[id] > 0) uses_[id]--;
 }
