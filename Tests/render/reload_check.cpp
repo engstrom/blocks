@@ -83,6 +83,15 @@ T* findComponent(juce::Component& component, Matches matches) {
   return nullptr;
 }
 
+// No message loop runs here, so nothing else would call the timers that animations use.
+void finishAnimations() {
+  const auto end = juce::Time::getMillisecondCounter() + 500;
+  while (juce::Time::getMillisecondCounter() < end) {
+    juce::Thread::sleep(10);
+    juce::Timer::callPendingTimersSynchronously();
+  }
+}
+
 juce::MouseEvent makeDragEvent(juce::Component& component, juce::Point<float> from, juce::Point<float> to, juce::ModifierKeys button = juce::ModifierKeys::leftButtonModifier) {
   const auto now = juce::Time::getCurrentTime();
   return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), to, button,
@@ -622,6 +631,8 @@ int reloadCheck() {
       PluginProcessor saving(folder);
       saving.setStateInformation(named.data(), (int)named.size());
       std::unique_ptr<juce::AudioProcessorEditor> its_editor(saving.createEditorIfNeeded());
+      // As a host does. Nothing finds what's under the mouse in an editor that's hidden.
+      its_editor->setVisible(true);
       auto& popup = *findComponent<SavePopup>(*its_editor, [](auto&) { return true; });
       auto& its_layer = *findComponent<UILayer>(*its_editor, [](auto&) { return true; });
       auto save = [&](const juce::String& name) {
@@ -633,19 +644,26 @@ int reloadCheck() {
         popup.getInterceptsMouseClicks(takes_clicks, children_take_clicks);
         return children_take_clicks;
       };
+      auto canClick = [&](juce::Component& component) {
+        auto hit = its_editor->getComponentAt(its_editor->getLocalPoint(&component, component.getLocalBounds().getCentre()));
+        return hit == &component || component.isParentOf(hit);
+      };
       const auto shown = getShownName(*its_editor);
       const auto before = getState(saving);
       const auto list = saving.editorRequestsPresetNames();
 
       // There can't be a folder where there's a file.
       root.create();
+      if (!canClick(its_layer.saveButton)) check("before saving", "the save button can't be clicked");
       its_layer.saveButton.on_click_();
-      // As when it has opened, which takes an animation that doesn't run here. Closing it turns this off.
-      popup.setInterceptsMouseClicks(true, true);
+      finishAnimations();
+      if (canClick(its_layer.saveButton)) check("opening the save popup", "the window behind it still takes clicks");
       save("mine");
+      finishAnimations();
       checkName("a save that failed", *its_editor, shown);
       if (popup.getError().isEmpty()) check("a save that failed", "nothing says so");
       if (!isOpen()) check("a save that failed", "the popup closed");
+      if (canClick(its_layer.saveButton)) check("a save that failed", "the window behind the popup takes clicks again");
       if (popup.textEditor.getText() != "mine") check("a save that failed", "the typed name is gone");
       if (popup.textEditor.getHeight() <= 0 || popup.textEditor.getBottom() > SavePopup::rowHeight || popup.getHeight() <= SavePopup::rowHeight)
         check("a save that failed", "there's no room for the message below the name");
@@ -654,7 +672,9 @@ int reloadCheck() {
 
       root.deleteFile();
       save("mine");
+      finishAnimations();
       checkName("saving again", *its_editor, "mine");
+      if (!canClick(its_layer.saveButton)) check("saving again", "the window is still dimmed and takes the next click");
       if (isOpen()) check("saving again", "the popup is still open");
       if (!folder.getChildFile("mine.blocks").existsAsFile()) check("saving again", "there's no file");
       if (saving.editorRequestsPresetNames().size() != list.size() + 1) check("saving again", "the preset isn't in the list");

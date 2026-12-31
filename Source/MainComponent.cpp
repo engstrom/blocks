@@ -162,6 +162,7 @@ void MainComponent::setupListeners() {
     ui_layer_.preset_button_.content.label.setText(name, dontSendNotification);
     ui_layer_.preset_button_.setStrings(delegate->editorRequestsPresetNames());
     save_popup_.setVisible(false);
+    dark_background_.setVisible(false);
   };
 
   ui_layer_.modulators_.plus_button_.on_click_ = [this]() {
