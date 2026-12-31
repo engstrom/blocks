@@ -87,14 +87,19 @@ std::vector<Component*> MainComponent::allPopups() {
   return { &blocks_popup_, &modulators_popup_, &presets_popup_, &save_popup_, &copy_delete_popup_, &paste_popup_ };
 }
 
-void MainComponent::darkBackgroundClicked(Component* component) {
-  component->setVisible(false);
+void MainComponent::closePopups() {
+  dark_background_.setVisible(false);
 
   for (auto popup : allPopups()) {
     if (popup->isVisible()) {
       popup->setVisible(false);
     }
   }
+}
+
+void MainComponent::darkBackgroundClicked(Component* component) {
+  component->setVisible(false);
+  closePopups();
 
   if (focused_grid_item_) {
     auto currentGrid = static_cast<GridComponent*>(focused_grid_item_->getParentComponent()); // ehh
@@ -666,6 +671,8 @@ void MainComponent::updateInspectorModulationIndicators() {
 void MainComponent::clear() {
   // Deleting the row that the mouse drags means that the drag never ends by itself.
   if (modulator_drag_mode_) exitModulatorDragMode();
+  // What a popup is about is gone too, and new blocks would appear in front of it.
+  closePopups();
 
   copied_blocks_ = {};
   currently_selected_items_ = {};
@@ -936,7 +943,6 @@ void MainComponent::presetButtonClicked() {
 void MainComponent::loadPreset(int index) {
   auto preset = delegate->editorChangedPreset(index);
   loadState(preset);
-  dark_background_.setVisible(false);
 }
 
 void MainComponent::visibilityChanged() {
