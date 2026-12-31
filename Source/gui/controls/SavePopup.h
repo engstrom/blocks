@@ -23,6 +23,7 @@ public:
     BasePopup::setVisible(shouldBeVisible);
     if (shouldBeVisible) {
       error = {};
+      resized();
       textEditor.grabKeyboardFocus();
       textEditor.setText(PresetNameGenerator::generate(), dontSendNotification);
     }

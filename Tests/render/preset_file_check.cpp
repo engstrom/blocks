@@ -201,11 +201,14 @@ std::string checkListWithCombiningAccent() {
 std::string checkListWithFailedSave() {
   TemporaryFolder folder;
   PresetManager manager(folder.presets);
+  manager.save(makePreset("bass", 1));
   // There can't be a folder where there's a file.
-  folder.presets.getParentDirectory().create();
+  folder.presets.deleteRecursively();
+  folder.presets.create();
   const auto before = listPresets(manager);
-  if (manager.save(makePreset("bass", 1))) return "it says that it was saved";
-  return listPresets(manager) == before ? "" : "the preset is in the list";
+  for (auto name : { "bass", "lead" })
+    if (manager.save(makePreset(name, 2))) return "it says that it was saved";
+  return listPresets(manager) == before ? "" : "the list changed";
 }
 
 // A host's state has only a preset's name, so the first one with the name is taken for it.

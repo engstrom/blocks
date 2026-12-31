@@ -628,6 +628,11 @@ int reloadCheck() {
         popup.textEditor.setText(name, juce::dontSendNotification);
         popup.saveButton.on_click_();
       };
+      auto isOpen = [&] {
+        bool takes_clicks = false, children_take_clicks = false;
+        popup.getInterceptsMouseClicks(takes_clicks, children_take_clicks);
+        return children_take_clicks;
+      };
       const auto shown = getShownName(*its_editor);
       const auto before = getState(saving);
       const auto list = saving.editorRequestsPresetNames();
@@ -639,19 +644,19 @@ int reloadCheck() {
       save("mine");
       checkName("a save that failed", *its_editor, shown);
       if (popup.getError().isEmpty()) check("a save that failed", "nothing says so");
-      bool takes_clicks = false, children_take_clicks = false;
-      popup.getInterceptsMouseClicks(takes_clicks, children_take_clicks);
-      if (!children_take_clicks) check("a save that failed", "the popup closed");
+      if (!isOpen()) check("a save that failed", "the popup closed");
       if (getState(saving) != before) check("a save that failed", "the state changed");
       if (saving.editorRequestsPresetNames() != list) check("a save that failed", "the list of presets changed");
 
       root.deleteFile();
       save("mine");
       checkName("saving again", *its_editor, "mine");
+      if (isOpen()) check("saving again", "the popup is still open");
       if (!folder.getChildFile("mine.blocks").existsAsFile()) check("saving again", "there's no file");
       if (saving.editorRequestsPresetNames().size() != list.size() + 1) check("saving again", "the preset isn't in the list");
       its_layer.saveButton.on_click_();
       if (popup.getError().isNotEmpty()) check("opening the save popup again", "it still shows the error");
+      if (popup.textEditor.getHeight() <= 0 || popup.saveButton.getHeight() <= 0) check("opening the save popup again", "there's no room for the name or the button");
       saving.editorBeingDeleted(its_editor.get());
     }
     root.deleteRecursively();
