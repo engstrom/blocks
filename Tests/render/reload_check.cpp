@@ -634,6 +634,8 @@ int reloadCheck() {
 
       // There can't be a folder where there's a file.
       root.create();
+      // As when it has opened, which takes an animation that doesn't run here. Closing it turns this off.
+      popup.setInterceptsMouseClicks(true, true);
       save("mine");
       checkName("a save that failed", *its_editor, shown);
       if (popup.getError().isEmpty()) check("a save that failed", "nothing says so");
