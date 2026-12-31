@@ -42,7 +42,9 @@ Array<File> PresetManager::findPresetFiles() const {
 
 std::optional<Preset> PresetManager::readPresetFile(const File& file) const {
   try {
-    return coder->decode(file.loadFileAsString().toStdString());
+    auto preset = coder->decode(file.loadFileAsString().toStdString());
+    if (preset) preset->file = file;
+    return preset;
   } catch (const std::exception& e) {
     DBG("Error decoding " + file.getFullPathName());
     return {};
@@ -69,23 +71,23 @@ void PresetManager::loadStockPresets() {
   }
 }
 
-void PresetManager::save(Preset presetData) {
+int PresetManager::save(Preset presetData) {
   auto jsonPreset = coder->encode(presetData);
   presetsDirectory.createDirectory();
-  writePresetFile(getFileToSaveTo(presetData.name), jsonPreset);
+  auto file = getFileToSaveTo(presetData.name);
+  auto written = writePresetFile(file, jsonPreset);
 
-  removePreset(presetData.name);
-  if (auto preset = coder->decode(jsonPreset))
-    presets.push_back(*preset);
-}
-
-void PresetManager::removePreset(const std::string& name) {
-  for (int i = 0; i < presets.size(); i++) {
-    if (presets[i].name == name) {
-      presets.erase(presets.begin() + i);
-      break;
-    }
-  }
+  // A built-in preset or a copy the user made can have the same name. They stay, as they would after a restart. A preset with
+  // another name goes only when its file now has this one, because after a failed save the list may be the only place it's in.
+  presets.erase(std::remove_if(presets.begin(), presets.end(), [&](const Preset& preset) {
+    if (preset.file == File()) return false;
+    if (preset.name != presetData.name) return written && preset.file == file;
+    return preset.file == file || !preset.file.existsAsFile();
+  }), presets.end());
+  auto saved = coder->decode(jsonPreset);
+  saved->file = file;
+  auto firstBuiltIn = std::find_if(presets.begin(), presets.end(), [](const Preset& preset) { return preset.file == File(); });
+  return std::distance(presets.begin(), presets.insert(firstBuiltIn, *saved));
 }
 
 // File::replaceWithText() replaces the file even if the disk was too full to write the new contents. The stream doesn't tell
@@ -102,6 +104,10 @@ bool PresetManager::writePresetFile(const File& file, const std::string& content
 File PresetManager::getFileToSaveTo(const std::string& name) const {
   // JUCE takes a path that starts with ~ to be outside the folder.
   auto fileName = File::createLegalFileName(name).removeCharacters("~");
+#if JUCE_MAC
+  // Listing the folder gives names in this form, and save() compares them with this one.
+  fileName = fileName.convertToPrecomposedUnicode();
+#endif
   // Linux allows 255 bytes, and the temporary file's name is longer than this one.
   while (fileName.getNumBytesAsUTF8() > 200) fileName = fileName.dropLastCharacters(1);
   // Windows opens a device instead of a file for these, whatever comes after the first dot, and waits for it forever.

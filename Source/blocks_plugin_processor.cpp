@@ -743,9 +743,8 @@ void PluginProcessor::editorChangedBlockLength(Index index, int length) {
 void PluginProcessor::editorSavedPreset(std::string name) {
   auto columns = getModuleManager().pool.column_controls_;
   auto info = Preset::create(name, getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
-  preset_manager_.save(info);
+  current_preset_index_ = preset_manager_.save(info);
   setPresetName(name);
-  current_preset_index_ = preset_manager_.presets.size() - 1;
 }
 
 std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(Index moduleIndex, int parameterIndex, int modulatorIndex) {

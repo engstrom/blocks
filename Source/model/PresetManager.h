@@ -29,12 +29,12 @@ public:
   explicit PresetManager(File directory = getUserPresetsDirectory());
   ~PresetManager();
 
-  void save(Preset presetData);
+  // Returns where in the list it is.
+  int save(Preset presetData);
 
   void loadPresetsDirectory();
   static File getUserPresetsDirectory();
   void loadStockPresets();
-  void removePreset(const std::string& name);
 
   std::string presetToString(Preset preset);
   std::optional<Preset> stringToPreset(std::string preset);
