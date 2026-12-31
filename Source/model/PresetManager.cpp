@@ -71,23 +71,20 @@ void PresetManager::loadStockPresets() {
   }
 }
 
-int PresetManager::save(Preset presetData) {
+std::optional<int> PresetManager::save(Preset presetData) {
   auto jsonPreset = coder->encode(presetData);
   presetsDirectory.createDirectory();
   auto file = getFileToSaveTo(presetData.name);
-  auto written = writePresetFile(file, jsonPreset);
+  if (!writePresetFile(file, jsonPreset)) return {};
 
-  // A built-in preset or a copy the user made can have the same name. They stay, as they would after a restart. A preset with
-  // another name goes only when its file now has this one, because after a failed save the list may be the only place it's in.
+  // A built-in preset or a copy the user made can have the same name. They stay, as they would after a restart.
   presets.erase(std::remove_if(presets.begin(), presets.end(), [&](const Preset& preset) {
-    if (preset.file == File()) return false;
-    if (preset.name != presetData.name) return written && preset.file == file;
-    return preset.file == file || !preset.file.existsAsFile();
+    return preset.file == file || (preset.name == presetData.name && preset.file != File() && !preset.file.existsAsFile());
   }), presets.end());
   auto saved = coder->decode(jsonPreset);
   saved->file = file;
   auto firstBuiltIn = std::find_if(presets.begin(), presets.end(), [](const Preset& preset) { return preset.file == File(); });
-  return std::distance(presets.begin(), presets.insert(firstBuiltIn, *saved));
+  return (int)std::distance(presets.begin(), presets.insert(firstBuiltIn, *saved));
 }
 
 // File::replaceWithText() replaces the file even if the disk was too full to write the new contents. The stream doesn't tell

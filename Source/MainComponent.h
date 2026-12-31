@@ -215,7 +215,8 @@ struct MainComponent::Delegate {
   virtual void editorParameterGestureChanged(std::string module_name, std::string paramter_name, bool started) = 0;
   virtual void editorRemovedModulator(int index) = 0;
   virtual void editorChangedBlockLength(Index index, int times) = 0;
-  virtual void editorSavedPreset(std::string name) = 0;
+  // Returns false if it couldn't be saved.
+  virtual bool editorSavedPreset(std::string name) = 0;
   virtual std::vector<std::shared_ptr<model::Block>> editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) = 0;
   virtual std::optional<Preset> editorNavigatedPreset(bool next) = 0;
 

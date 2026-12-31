@@ -1,7 +1,7 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
 // a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name, what
-// the preset arrows choose, and loads before playback is prepared.
+// the preset arrows choose, saving a preset, and loads before playback is prepared.
 
 #include "reload_check.h"
 #include "player.h"
@@ -613,6 +613,58 @@ int reloadCheck() {
     for (int i = 1; i <= last; i++) pressArrow("to go through the presets", true, i);
   }
   load(plugin, states[2]);
+
+  // In a folder of its own, because the user's presets are in the usual one.
+  {
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("blocks reload check " + juce::Uuid().toString());
+    const auto folder = root.getChildFile("Presets");
+    {
+      PluginProcessor saving(folder);
+      saving.setStateInformation(named.data(), (int)named.size());
+      std::unique_ptr<juce::AudioProcessorEditor> its_editor(saving.createEditorIfNeeded());
+      auto& popup = *findComponent<SavePopup>(*its_editor, [](auto&) { return true; });
+      auto& its_layer = *findComponent<UILayer>(*its_editor, [](auto&) { return true; });
+      auto save = [&](const juce::String& name) {
+        popup.textEditor.setText(name, juce::dontSendNotification);
+        popup.saveButton.on_click_();
+      };
+      auto isOpen = [&] {
+        bool takes_clicks = false, children_take_clicks = false;
+        popup.getInterceptsMouseClicks(takes_clicks, children_take_clicks);
+        return children_take_clicks;
+      };
+      const auto shown = getShownName(*its_editor);
+      const auto before = getState(saving);
+      const auto list = saving.editorRequestsPresetNames();
+
+      // There can't be a folder where there's a file.
+      root.create();
+      its_layer.saveButton.on_click_();
+      // As when it has opened, which takes an animation that doesn't run here. Closing it turns this off.
+      popup.setInterceptsMouseClicks(true, true);
+      save("mine");
+      checkName("a save that failed", *its_editor, shown);
+      if (popup.getError().isEmpty()) check("a save that failed", "nothing says so");
+      if (!isOpen()) check("a save that failed", "the popup closed");
+      if (popup.textEditor.getText() != "mine") check("a save that failed", "the typed name is gone");
+      if (popup.textEditor.getHeight() <= 0 || popup.textEditor.getBottom() > SavePopup::rowHeight || popup.getHeight() <= SavePopup::rowHeight)
+        check("a save that failed", "there's no room for the message below the name");
+      if (getState(saving) != before) check("a save that failed", "the state changed");
+      if (saving.editorRequestsPresetNames() != list) check("a save that failed", "the list of presets changed");
+
+      root.deleteFile();
+      save("mine");
+      checkName("saving again", *its_editor, "mine");
+      if (isOpen()) check("saving again", "the popup is still open");
+      if (!folder.getChildFile("mine.blocks").existsAsFile()) check("saving again", "there's no file");
+      if (saving.editorRequestsPresetNames().size() != list.size() + 1) check("saving again", "the preset isn't in the list");
+      its_layer.saveButton.on_click_();
+      if (popup.getError().isNotEmpty()) check("opening the save popup again", "it still shows the error");
+      if (popup.textEditor.getHeight() <= 0 || popup.saveButton.getHeight() <= 0) check("opening the save popup again", "there's no room for the name or the button");
+      saving.editorBeingDeleted(its_editor.get());
+    }
+    root.deleteRecursively();
+  }
 
   // A host can restore a project, open the editor and save again without ever playing it.
   for (auto& state : { modulated, named }) {

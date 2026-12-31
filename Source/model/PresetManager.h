@@ -29,8 +29,8 @@ public:
   explicit PresetManager(File directory = getUserPresetsDirectory());
   ~PresetManager();
 
-  // Returns where in the list it is.
-  int save(Preset presetData);
+  // Returns where in the list it is. If it can't be written, the list stays as it was.
+  std::optional<int> save(Preset presetData);
 
   void loadPresetsDirectory();
   static File getUserPresetsDirectory();
