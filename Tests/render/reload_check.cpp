@@ -1,7 +1,8 @@
 // Loads one state after another with the editor open, as a host does for undo or its preset menu, and checks that the
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
 // a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name, what
-// the preset arrows choose, saving a preset, and loads before playback is prepared.
+// the preset arrows choose, saving a preset, loads before playback is prepared, and dragging a modulator over a knob that it
+// already modulates.
 
 #include "reload_check.h"
 #include "player.h"
@@ -363,6 +364,61 @@ int reloadCheck() {
     end_drag(*handle);
   }
   if (plugin.getModulations().size() != 2) check("dragging a modulator onto a knob", "it didn't modulate the knob");
+
+  // The time of these is one of two parameters, depending on sync, and both have the same knob. The drag only finds a knob
+  // that can be seen, and the list of modulators starts out closed.
+  auto& modulators_menu = *findComponent<ModulatorsSideMenu>(*editor, [](auto&) { return true; });
+  modulators_menu.setVisible(true);
+  for (const std::string type : { "lfo", "random" }) {
+    for (bool is_synced : { true, false }) {
+      const std::string when = "dragging a modulator over the " + type + "'s " + (is_synced ? "synced" : "unsynced") + " time, which it already modulates";
+      const std::string time = is_synced ? "tempo" : "frequency";
+      load(plugin, states[2]);
+      plugin.editorAddedModulator2(type);
+      plugin.editorAddedModulator2("envelope");
+      // Starts with the other one, so that the editor has to switch.
+      plugin.editorAdjustedModulator("sync", 0, is_synced ? 0.0f : 1.0f);
+      load(plugin, getState(plugin));
+      auto sync = findKnob(*editor, type, "sync");
+      if (!sync) {
+        check(when, "the editor doesn't have the sync knob");
+        continue;
+      }
+      sync->juce_slider_.setValue(is_synced ? 1.0 : 0.0, juce::sendNotificationSync);
+      plugin.editorConnectedModulation(1, type + " 1", "tempo");
+
+      auto handle = findHandle(*editor, "envelope");
+      auto knob = findKnob(*editor, type, time);
+      if (!knob) {
+        check(when, "the knob isn't the one for the " + time);
+        knob = findKnob(*editor, type, "tempo");
+      }
+      if (!handle || !knob) {
+        check(when, "the editor doesn't have the knob or the modulator");
+        continue;
+      }
+      auto parameter = plugin.getModulators2()[0]->getParameter(time);
+      if (knob->juce_slider_.getValue() != parameter->value_processor->value()) check(when, "the knob doesn't show the " + time);
+
+      auto isConnected = [&] {
+        const auto modulations = plugin.getModulations();
+        return modulations.size() == 1 && modulations[0]->source && modulations[0]->source->id.type == "envelope"
+          && modulations[0]->target->id.type == type && modulations[0]->parameter_name_ == time;
+      };
+      if (!isConnected()) check(when, "it doesn't modulate it");
+      start_drag(*handle);
+      dragOver(*handle, knob->juce_slider_);
+      if (!isConnected()) check(when, "the drag changed the modulation");
+      dragOver(*handle, *editor);
+      if (!isConnected()) check(when, "moving off the knob removed the modulation");
+      dragOver(*handle, find_level());
+      if (plugin.getModulations().size() != 2) check(when, "the next knob of the drag isn't modulated");
+      dragOver(*handle, *editor);
+      end_drag(*handle);
+      if (!isConnected()) check(when, "the modulation isn't there after the drag");
+    }
+  }
+  modulators_menu.setVisible(false);
 
   // The new state has as many rows as the old one, or a modulation that the drag also makes, or no rows.
   for (auto& to : { modulated, level_modulated, states[2] }) {

@@ -56,7 +56,7 @@ void SliderContainer::setModule(std::shared_ptr<model::Module> module) {
 
 void SliderContainer::sliderAdjusted(BlocksSlider* slider, float value) {
   auto model_type = slider->module_id_.type;
-  if (model_type == "lfo") {
+  if (model_type == "lfo" || model_type == "random") {
     onLFOAdjusted(slider);
   } else if (model_type == "delay") {
     onDelayAdjusted(slider);
