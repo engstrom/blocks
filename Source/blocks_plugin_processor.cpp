@@ -179,16 +179,15 @@ const String PluginProcessor::getProgramName(int index) {
 }
 
 void PluginProcessor::prepareToPlay(double sample_rate, int buffer_size) {
-  {
-    // The editor can be adding a block, which sizes its buffers by the sample rate.
-    const juce::ScopedLock lock(getCriticalSection());
-    engine_->setSampleRate(sample_rate);
-  }
+  // The editor can be adding a block, which sizes its buffers by the sample rate. Held to the end, so a save on another
+  // thread never gets half of the reload. That can't be edit_lock_, because the host's wrapper can already hold this one.
+  const juce::ScopedLock lock(getCriticalSection());
+  engine_->setSampleRate(sample_rate);
   engine_->updateAllModulationSwitches();
   midi_manager_->setSampleRate(sample_rate);
   // Not the first time, because loading a preset twice changes how it sounds.
   if (engine_prepared_) {
-    if (auto preset = preset_manager_.stringToPreset(getStateString())) loadPreset(*preset);
+    if (auto preset = preset_manager_.stringToPreset(preset_manager_.presetToString(copyState()))) replaceState(*preset, true);
   }
   engine_prepared_ = true;
 }
@@ -285,6 +284,10 @@ std::string PluginProcessor::getStateString() {
 
 Preset PluginProcessor::createPreset() {
   const juce::ScopedLock edit(edit_lock_);
+  return copyState();
+}
+
+Preset PluginProcessor::copyState() {
   // The audio thread changes modulations too, when it rebuilds them after a block changes.
   const juce::ScopedLock lock(getCriticalSection());
   auto& modules = getModuleManager();
@@ -487,8 +490,14 @@ Preset PluginProcessor::editorChangedPreset(int index) {
 }
 
 void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
+  // Before waiting for an edit, so the editor doesn't start another one.
   if (notify_editor) is_editor_outdated_ = true;
   const juce::ScopedLock edit(edit_lock_);
+  replaceState(preset, notify_editor);
+}
+
+void PluginProcessor::replaceState(Preset preset, bool notify_editor) {
+  if (notify_editor) is_editor_outdated_ = true;
   const ScopedPause pause(*this);
   engine_->allSoundsOff();
   clear();
@@ -641,11 +650,11 @@ void PluginProcessor::editorRemovedTab(int column) {
 // }
 
 void PluginProcessor::editorRemovedModulator(int index) {
+  const juce::ScopedLock edit(edit_lock_);
   removeModulator(index);
 }
 
 void PluginProcessor::removeModulator(int index) {
-  const juce::ScopedLock edit(edit_lock_);
   auto modulator = synth_->getModuleManager().getModulator(index);
 
   // Disconnecting one can remove others of the same modulator, so the list is read again each time.
@@ -684,11 +693,11 @@ std::shared_ptr<model::Module> PluginProcessor::editorAddedModulator2(std::strin
 }
 
 void PluginProcessor::editorRemovedBlock(Index index) {
+  const juce::ScopedLock edit(edit_lock_);
   removeBlock(index);
 }
 
 void PluginProcessor::removeBlock(const Index& index) {
-  const juce::ScopedLock edit(edit_lock_);
   auto block = synth_->getModuleManager().getBlock(index);
 
   for (auto connection : synth_->getModuleManager().getConnectionsOfTarget(block)) {
@@ -706,6 +715,7 @@ void PluginProcessor::removeBlock(const Index& index) {
 }
 
 std::shared_ptr<model::Block> PluginProcessor::editorAddedBlock2(std::string type, Index index) {
+  const juce::ScopedLock edit(edit_lock_);
   auto block = synth_->addBlock(type, index);
   block_updates_++;
   return block;

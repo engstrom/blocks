@@ -144,7 +144,13 @@ private:
   double last_seconds_time_;
   MidiKeyboardState keyboard_state_;
   PresetManager preset_manager_;
+  // Held for the whole of an edit that lets go of getCriticalSection() partway, so a save on another thread never gets
+  // half of it. Always taken before getCriticalSection(), so never by the audio thread or in prepareToPlay(), which JUCE's
+  // AU wrapper can call with getCriticalSection() held.
+  juce::CriticalSection edit_lock_;
   void loadPreset(Preset preset, bool notify_editor = true);
+  // The caller holds edit_lock_, or getCriticalSection() throughout.
+  void replaceState(Preset preset, bool notify_editor);
   void dropQueuedRefresh();
   void handleAsyncUpdate() override;
   std::mutex editor_preset_lock_;
@@ -153,6 +159,8 @@ private:
   void setValue(std::string module_id, std::string parameter, float value);
   std::string getStateString();
   Preset createPreset();
+  // The caller holds edit_lock_, or is prepareToPlay().
+  Preset copyState();
   // Hosts can save and restore state off the message thread.
   std::mutex preset_name_lock_;
   std::string preset_name_;

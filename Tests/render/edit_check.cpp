@@ -1,6 +1,7 @@
 // Edits blocks, modulators and modulations while one thread plays audio and another saves, as a host's autosave can. Then
-// loads states while another thread saves. Built with -fsanitize=thread, it reports anything two threads use at the same
-// time. Without that it only notices a crash, a broken sound or a save of a half loaded state.
+// loads states and prepares for playback while another thread saves. Built with -fsanitize=thread, it reports anything two
+// threads use at the same time. Without that it only notices a crash, a broken sound, a deadlock or a save of a half loaded
+// state.
 
 #include "edit_check.h"
 #include "player.h"
@@ -65,6 +66,21 @@ std::string editEverything(Player& player, bool wait) {
   return {};
 }
 
+// Another thread can hold a lock forever, and then neither can be joined, so there's no way to return from here.
+void waitFor(const std::atomic<bool>& done, const std::atomic<int>& progress) {
+  auto deadline = [] { return std::chrono::steady_clock::now() + std::chrono::minutes(2); };
+  auto give_up = deadline();
+  for (int last = progress; !done;) {
+    if (progress != last) give_up = deadline();
+    last = progress;
+    if (std::chrono::steady_clock::now() > give_up) {
+      std::cerr << "FAIL, loading or preparing got stuck during a save" << std::endl;
+      std::_Exit(1);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
 // Without audio, because loading still shares more with the audio thread than edits do.
 std::string saveWhileLoading() {
   Player player({}, 44100.0);
@@ -81,6 +97,7 @@ std::string saveWhileLoading() {
 
   std::atomic<bool> done { false };
   std::atomic<int> saves { 0 };
+  std::atomic<int> loads { 0 };
   std::atomic<bool> same { true };
   std::thread host([&] {
     while (!done) {
@@ -88,11 +105,21 @@ std::string saveWhileLoading() {
       saves++;
     }
   });
-  while (saves == 0) std::this_thread::yield();
-  for (int load = 0; load < kLoads && same; load++) plugin.setStateInformation(state.data(), (int)state.size());
-  done = true;
+  std::thread loader([&] {
+    while (saves == 0) std::this_thread::yield();
+    for (; loads < kLoads && same; loads++) {
+      plugin.setStateInformation(state.data(), (int)state.size());
+      plugin.prepareToPlay(44100.0, kBlockSize);
+      // JUCE's AU wrapper holds this lock when the host turns offline rendering on or off.
+      const juce::ScopedLock lock(plugin.getCallbackLock());
+      plugin.prepareToPlay(44100.0, kBlockSize);
+    }
+    done = true;
+  });
+  waitFor(done, loads);
+  loader.join();
   host.join();
-  return same ? "" : "a save during a load isn't the state that's loaded";
+  return same ? "" : "a save during a load or a prepare isn't the state that's loaded";
 }
 
 }
