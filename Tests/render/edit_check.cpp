@@ -44,7 +44,7 @@ std::string editEverything(Player& player, bool wait) {
   if (plugin.getModulations().size() != 4) return "couldn't connect every modulation";
   next();
   if (plugin.editorPastedIndices({ *osc, *filter }, { 2, 0 }).size() != 2) return "couldn't paste";
-  if (plugin.getModulations().size() != 7) return "couldn't paste every modulation";
+  if (plugin.getModulations().size() != 8) return "couldn't paste every modulation";
   next();
 
   plugin.editorRepositionedBlock({ 0, 1 }, { 1, 2 });

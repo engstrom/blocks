@@ -108,6 +108,29 @@ std::string pasteTooMany() {
   return player.finite ? "" : "non-finite samples";
 }
 
+// When there's only room for the block's own modulations, the copy gets those and not the ones of their amounts.
+std::string pasteTooManyOfAmounts() {
+  Player player({}, 44100.0);
+  auto& plugin = player.plugin;
+
+  constexpr int kOwn = 2 * model::MAX_MODULES_PER_TYPE;
+  constexpr int kOfAmounts = model::MAX_MODULATIONS - 2 * kOwn;
+  static_assert(kOfAmounts > 0 && kOfAmounts <= kOwn);
+  auto osc = addModulatedOsc(plugin, 2);
+  if (!osc) return "couldn't connect the modulations to copy";
+  const auto own = plugin.getModulations();
+  for (int i = 0; i < kOfAmounts; i++) plugin.editorConnectedModulation(0, own[i]->name, "amount");
+  if ((int)plugin.getModulations().size() != kOwn + kOfAmounts) return "couldn't connect the modulations of amounts";
+
+  const auto pasted = plugin.editorPastedIndices({ *osc }, { 0, 1 });
+  if (pasted.size() != 1) return "couldn't paste";
+  const int copied = (int)plugin.getModuleManager().getConnectionsOfTarget(pasted[0]).size();
+  if (copied != kOwn) return "the copy has " + std::to_string(copied) + " modulations of its own instead of " + std::to_string(kOwn);
+  if ((int)plugin.getModulations().size() != model::MAX_MODULATIONS) return "the wrong number of modulations after pasting";
+  if (silent(player)) return "silent after pasting";
+  return player.finite ? "" : "non-finite samples";
+}
+
 std::string loadTooMany() {
   juce::MemoryBlock state;
   {
@@ -415,7 +438,7 @@ int limitCheck() {
     std::cout << "limit-check: FAIL, " << type << ": " << error << std::endl;
     failed = 1;
   }
-  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns }, std::pair { "colors of modulators", &shareColors } }) {
+  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "pasting modulations of amounts", &pasteTooManyOfAmounts }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns }, std::pair { "colors of modulators", &shareColors } }) {
     const auto error = check();
     if (error.empty()) continue;
     std::cout << "limit-check: FAIL, " << name << ": " << error << std::endl;

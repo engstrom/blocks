@@ -167,6 +167,9 @@ private:
   std::string getPresetName();
   void setPresetName(const std::string& name);
 
+  // Including the ones of their amounts, for as long as there's room. The caller holds getCriticalSection().
+  void copyModulations(std::shared_ptr<model::Module> from, std::shared_ptr<model::Module> to);
+
   juce::AudioPlayHead::CurrentPositionInfo position_info_;
 
   std::map<std::string, ValueBridge*> bridge_lookup_;
