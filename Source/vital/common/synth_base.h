@@ -205,6 +205,9 @@ protected:
   bool expired_;
 
   model::ModuleManager module_manager_;
+  // Held for the whole of an edit that lets go of getCriticalSection() partway, so a save on another thread never gets
+  // half of it. Always taken before getCriticalSection(), and never by the audio thread.
+  juce::CriticalSection edit_lock_;
 
   std::map<std::string, String> save_info_;
   vital::control_map controls_;

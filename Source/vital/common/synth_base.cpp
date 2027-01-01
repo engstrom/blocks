@@ -901,7 +901,8 @@ vital::BlocksVoiceHandler* SynthBase::getVoiceHandler() {
 // vital::BlocksVoiceHa
 
 std::shared_ptr<model::Block> SynthBase::addBlock(std::string type, Index index, int number) {
-  // Not locked as a whole, because the voice handler allocates memory outside the lock.
+  const ScopedLock edit(edit_lock_);
+  // The engine isn't locked for all of this, because the voice handler allocates memory outside its lock.
   std::shared_ptr<model::Block> block;
   {
     const ScopedLock lock(getCriticalSection());

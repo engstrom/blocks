@@ -280,10 +280,15 @@ void PluginProcessor::parameterChanged(std::string name, vital::mono_float value
 }
 
 std::string PluginProcessor::getStateString() {
-  auto columns = getModuleManager().pool.column_controls_;
-  auto info = Preset::create(getPresetName(), getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
-  auto s = preset_manager_.presetToString(info);
-  return s;
+  return preset_manager_.presetToString(createPreset());
+}
+
+Preset PluginProcessor::createPreset() {
+  const juce::ScopedLock edit(edit_lock_);
+  // The audio thread changes modulations too, when it rebuilds them after a block changes.
+  const juce::ScopedLock lock(getCriticalSection());
+  auto& modules = getModuleManager();
+  return Preset::create(getPresetName(), modules.getBlocks(), modules.getModulators(), modules.getConnections(), modules.pool.column_controls_);
 }
 
 std::string PluginProcessor::getPresetName() {
@@ -468,6 +473,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
   if (index == -1) {
     // First, so that a load on another thread that finishes after this still reaches the editor.
     dropQueuedRefresh();
+    const juce::ScopedLock edit(edit_lock_);
     clear();
     setPresetName("");
     current_preset_index_ = -1;
@@ -482,6 +488,7 @@ Preset PluginProcessor::editorChangedPreset(int index) {
 
 void PluginProcessor::loadPreset(Preset preset, bool notify_editor) {
   if (notify_editor) is_editor_outdated_ = true;
+  const juce::ScopedLock edit(edit_lock_);
   const ScopedPause pause(*this);
   engine_->allSoundsOff();
   clear();
@@ -638,6 +645,7 @@ void PluginProcessor::editorRemovedModulator(int index) {
 }
 
 void PluginProcessor::removeModulator(int index) {
+  const juce::ScopedLock edit(edit_lock_);
   auto modulator = synth_->getModuleManager().getModulator(index);
 
   // Disconnecting one can remove others of the same modulator, so the list is read again each time.
@@ -680,6 +688,7 @@ void PluginProcessor::editorRemovedBlock(Index index) {
 }
 
 void PluginProcessor::removeBlock(const Index& index) {
+  const juce::ScopedLock edit(edit_lock_);
   auto block = synth_->getModuleManager().getBlock(index);
 
   for (auto connection : synth_->getModuleManager().getConnectionsOfTarget(block)) {
@@ -741,8 +750,8 @@ void PluginProcessor::editorChangedBlockLength(Index index, int length) {
 }
 
 bool PluginProcessor::editorSavedPreset(std::string name) {
-  auto columns = getModuleManager().pool.column_controls_;
-  auto info = Preset::create(name, getModuleManager().getBlocks(), getModuleManager().getModulators(), getModuleManager().getConnections(), columns);
+  auto info = createPreset();
+  info.name = name;
   auto index = preset_manager_.save(info);
   if (!index) return false;
   current_preset_index_ = *index;
@@ -773,6 +782,8 @@ std::pair<float, float> PluginProcessor::editorRequestsModulatorValue(int modula
 }
 
 Preset PluginProcessor::getStateRepresentation() {
+  const juce::ScopedLock edit(edit_lock_);
+  const juce::ScopedLock lock(getCriticalSection());
   auto current_state = Preset();
   current_state.name = getPresetName();
 
@@ -870,6 +881,7 @@ std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
 }
 
 std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) {
+  const juce::ScopedLock edit(edit_lock_);
   Index top_left_index_of_section = copied_blocks[0].index;
   for (model::Block block : copied_blocks) {
     auto index = block.index;
