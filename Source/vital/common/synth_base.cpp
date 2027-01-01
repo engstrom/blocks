@@ -149,7 +149,6 @@ void printModulationChange(vital::modulation_change change) {
   std::cout << "poly_modulation_switch: " << change.poly_modulation_switch << std::endl;
   std::cout << "poly_destination: " << change.poly_destination << std::endl;
   std::cout << "modulation_processor: " << change.modulation_processor << std::endl;
-  std::cout << "num_audio_rate: " << change.num_audio_rate << std::endl;
 }
 
 vital::modulation_change SynthBase::createModulationChange(vital::ModulationConnection* connection) {
@@ -176,21 +175,6 @@ vital::modulation_change SynthBase::createModulationChange(vital::ModulationConn
   change.poly_modulation_switch = target_processor->getPolyModulationSwitch(connection->parameter_name);
   change.poly_destination = target_processor->getPolyModulationDestination(connection->parameter_name);
   change.modulation_processor = connection->modulation_processor;
-
-  int num_audio_rate = 0;
-  vital::ModulationConnectionBank& modulation_bank = getModulationBank();
-  for (int i = 0; i < 2; ++i) {
-    auto current = modulation_bank.atIndex(i);
-    auto mod_back_dest = current->destination_name + " " + current->parameter_name;
-    auto connection_dest = connection->destination_name + " " + connection->parameter_name;
-
-    if (modulation_bank.atIndex(i)->source_name == connection->source_name &&
-      mod_back_dest != connection_dest &&
-      !modulation_bank.atIndex(i)->modulation_processor->isControlRate()) {
-      num_audio_rate++;
-    }
-  }
-  change.num_audio_rate = num_audio_rate;
   // printModulationChange(change);
   return change;
 }
@@ -850,7 +834,7 @@ void SynthBase::connectModulationFromModel(std::shared_ptr<model::Connection> co
 
 
   std::string modulator_name = connection_model->source->name;
-  auto connection = createConnection(modulator_name, connection_model->target->name, parameter_name, destination_scale);
+  auto connection = createConnection(connection_model->id.number, modulator_name, connection_model->target->name, parameter_name, destination_scale);
   if (connection) connection_model->reset(connection);
 }
 
@@ -868,29 +852,14 @@ void SynthBase::connectModulation(int modulator_index, std::string target_name, 
   auto connection_model = createConnectionModel(modulator_index, target_name, parameter_name);
   if (!connection_model) return;
 
-  auto parameter = connection_model->target->parameter_map_[connection_model->parameter_name_];
-  auto destination_scale = parameter->max - parameter->min;
-
-  bool is_env_to_osc_level = connection_model->source->id.type == "envelope" && connection_model->target->id.type == "osc" && connection_model->parameter_name_ == "level";
-  parameter_name = is_env_to_osc_level ? "amp env destination" : connection_model->parameter_name_;
-
-  if (is_env_to_osc_level) {
-    getVoiceHandler()->setDefaultAmpEnvState(connection_model->target->name, false);
-  }
-
-  std::string modulator_name = connection_model->source->name;
-  auto connection = createConnection(modulator_name, target_name, parameter_name, destination_scale);
-  if (connection) connection_model->reset(connection);
+  connectModulationFromModel(connection_model);
 }
 
-vital::ModulationConnection* SynthBase::createConnection(std::string modulator_name, std::string target_name, std::string parameter_name, float destination_scale) {
-  vital::ModulationConnection* connection = getConnection(modulator_name, parameter_name, parameter_name);
-  bool create = connection == nullptr;
-  if (create) {
-    connection = getModulationBank().createConnection(modulator_name, target_name, parameter_name);
-    connection->destination_scale = destination_scale;
-    connectModulation(connection);
-  }
+vital::ModulationConnection* SynthBase::createConnection(int number, std::string modulator_name, std::string target_name, std::string parameter_name, float destination_scale) {
+  auto connection = getModulationBank().createConnection(number, modulator_name, target_name, parameter_name);
+  if (!connection) return nullptr;
+  connection->destination_scale = destination_scale;
+  connectModulation(connection);
   return connection;
 }
 

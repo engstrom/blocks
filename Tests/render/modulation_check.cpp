@@ -1,6 +1,8 @@
 // Deletes an oscillator that has a modulation, brings its processor back as a new oscillator, and checks that nothing of
 // the modulation is left in the sound. Also removes a modulation whose amount is modulated, and checks that the next
-// modulation, which gets the same name, starts without that.
+// modulation, which gets the same name, starts without that. Also checks that every modulation runs in the engine slot with
+// its own number, because modulating its amount reaches the slot with that number, and that removing one of an envelope's
+// modulations leaves the others as they were.
 
 #include "modulation_check.h"
 #include "blocks_plugin_processor.h"
@@ -58,9 +60,12 @@ const AmountCase kAmountCases[] = {
   { "amount of an amount of a disconnected modulation", Remove::kConnection, 1, true },
 };
 
-constexpr int kCaseCount = (int)std::size(kCases) + (int)std::size(kAmountCases);
+constexpr const char* kSharedEnvelope = "one of two modulations from the same envelope";
+constexpr int kSharedEnvelopeCase = (int)std::size(kCases) + (int)std::size(kAmountCases);
+constexpr int kCaseCount = kSharedEnvelopeCase + 1;
 
 const char* caseName(int index) {
+  if (index == kSharedEnvelopeCase) return kSharedEnvelope;
   return index < (int)std::size(kCases) ? kCases[index].name : kAmountCases[index - std::size(kCases)].name;
 }
 
@@ -94,6 +99,24 @@ struct Session {
     play(kNoteBlocks, &on);
     play(kNoteBlocks, &off);
     return out_file.replaceWithData(samples.data(), samples.size() * sizeof(float));
+  }
+
+  // Returns what's wrong with the slots, if anything.
+  std::string findWrongSlot() {
+    auto& bank = plugin.getModulationBank();
+    size_t used = 0;
+    for (int i = 0; i < (int)bank.numConnections(); i++) used += !bank.atIndex(i)->source_name.empty();
+    const auto modulations = plugin.getModulations();
+    if (used != modulations.size()) return std::to_string(used) + " slots are used by " + std::to_string(modulations.size()) + " modulations";
+    for (auto& modulation : modulations) {
+      auto slot = bank.atIndex(modulation->id.number - 1);
+      const bool of_amount = modulation->target->id.type == "modulation";
+      const auto parameter = of_amount ? modulation->target->name + " amount" : modulation->parameter_name_;
+      if (slot->source_name != modulation->source->name || slot->destination_name != modulation->target->name || slot->parameter_name != parameter)
+        return modulation->name + " isn't in its own slot, which has \"" + slot->source_name + " -> " + slot->destination_name + " " + slot->parameter_name + "\"";
+      if (modulation->vital_connection_ != slot) return modulation->name + "'s knobs belong to another slot";
+    }
+    return "";
   }
 
   std::unique_ptr<juce::AudioProcessor> owned;
@@ -160,12 +183,89 @@ int amountRender(const AmountCase& test, const juce::String& variant, const juce
   return session.renderNote(out_file) ? 0 : 2;
 }
 
+// An envelope only runs at audio rate while something needs it to. "plain" has just the modulation that stays, "deleted" had
+// another one, and "modulated" still has it.
+int sharedEnvelopeRender(const juce::String& variant, const juce::File& out_file) {
+  Session session;
+  auto& plugin = session.plugin;
+  auto osc = plugin.editorAddedBlock2("osc", { 0, 0 });
+  auto envelope = plugin.editorAddedModulator2("envelope");
+  if (!osc || !envelope || !plugin.editorAddedModulator2("lfo")) return 2;
+  envelope->parameter_map_["attack"]->set(1.0f);
+  session.play(kSettleBlocks);
+
+  // The first two take the first slots.
+  plugin.editorConnectedModulation(1, osc->name, "pan");
+  plugin.editorConnectedModulation(1, osc->name, "unison detune");
+  plugin.editorConnectedModulation(0, osc->name, "transpose");
+  if (plugin.getModulations().size() != 3) return 2;
+  session.play(kSettleBlocks);
+  if (variant != "plain") {
+    plugin.editorConnectedModulation(0, osc->name, "tune");
+    if (plugin.getModulations().size() != 4) return 2;
+  }
+  session.play(kSettleBlocks);
+  if (variant == "deleted") plugin.editorDisconnectedModulation(3);
+  session.play(kSettleBlocks);
+  return session.renderNote(out_file) ? 0 : 2;
+}
+
+// Returns what went wrong.
+std::string checkSlots() {
+  Session session;
+  auto& plugin = session.plugin;
+  auto osc = plugin.editorAddedBlock2("osc", { 0, 0 });
+  for (int i = 0; i < 3; i++)
+    if (!plugin.editorAddedModulator2("lfo")) return "couldn't add an lfo";
+  if (!osc) return "couldn't add an oscillator";
+  session.play(kSettleBlocks);
+
+  plugin.editorConnectedModulation(0, osc->name, "transpose");
+  plugin.editorConnectedModulation(1, osc->name, "tune");
+  plugin.editorDisconnectedModulation(0);
+  if (!plugin.editorAddedBlock2("filter", { 1, 0 })) return "couldn't add a filter";
+  session.play(kSettleBlocks);
+  if (auto error = session.findWrongSlot(); !error.empty()) return "after adding a block, " + error;
+
+  const auto tune = plugin.getModulations()[0];
+  if (tune->name != "modulation 2") return "the modulation that was left is now " + tune->name;
+  plugin.editorConnectedModulation(2, tune->name, "amount");
+  session.play(kSettleBlocks);
+  if (plugin.getModulations().size() != 2) return "couldn't modulate the amount";
+  if (auto error = session.findWrongSlot(); !error.empty()) return "after modulating an amount, " + error;
+
+  // Leaves out the first number again, so the preset and the copies start with a gap.
+  plugin.editorDisconnectedModulation(1);
+  plugin.editorConnectedModulation(0, osc->name, "pan");
+  plugin.editorConnectedModulation(2, tune->name, "amount");
+  for (int i = 0; i < (int)plugin.getModulations().size(); i++)
+    if (plugin.getModulations()[i]->name == "modulation 1") plugin.editorDisconnectedModulation(i);
+  if (plugin.getModulations().size() != 2) return "couldn't make a gap";
+
+  juce::MemoryBlock state;
+  plugin.getStateInformation(state);
+  Session loaded;
+  loaded.plugin.setStateInformation(state.getData(), (int)state.getSize());
+  if (auto error = loaded.findWrongSlot(); !error.empty()) return "after loading a preset, " + error;
+  loaded.play(kSettleBlocks);
+  if (loaded.plugin.getModulations().size() != 2) return "the preset didn't load every modulation";
+  if (auto error = loaded.findWrongSlot(); !error.empty()) return "after playing a loaded preset, " + error;
+
+  plugin.editorPastedIndices({ *osc }, { 0, 1 });
+  if (plugin.getModulations().size() != 4) return "pasting didn't copy every modulation";
+  if (auto error = session.findWrongSlot(); !error.empty()) return "after pasting, " + error;
+  session.play(kSettleBlocks);
+  if (auto error = session.findWrongSlot(); !error.empty()) return "after playing what was pasted, " + error;
+  return "";
+}
+
 }
 
 // Every variant makes the same edits apart from the modulation. "plain" never connects it, "deleted" connects it to the
 // oscillator that is about to be deleted, and "modulated" connects it to the one that is played.
 int modulationRender(int index, const juce::String& variant, const juce::File& out_file) {
   if (index < 0 || index >= kCaseCount) return 2;
+  if (index == kSharedEnvelopeCase) return sharedEnvelopeRender(variant, out_file);
   if (index >= (int)std::size(kCases)) return amountRender(kAmountCases[index - std::size(kCases)], variant, out_file);
   const auto& test = kCases[index];
   const Index position { 0, 0 };
@@ -231,6 +331,11 @@ int modulationCheck() {
   const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("blocks-modulation-check", "", false);
   dir.createDirectory();
   int failed = 0;
+
+  if (const auto error = checkSlots(); !error.empty()) {
+    std::cout << "modulation-check: FAIL, " << error << "\n";
+    failed = 1;
+  }
 
   for (int i = 0; i < kCaseCount; i++) {
     auto fail = [&](const std::string& why) {

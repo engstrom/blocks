@@ -201,10 +201,13 @@ void SoundEngine::disconnectModulation(const modulation_change& change) {
 
   change.modulation_processor->enable(false);
   change.modulation_processor->setControlRate(true);
-  if (change.num_audio_rate == 0)
-    change.source->owner->setControlRate(true);
-
   modulation_processors_.remove(change.modulation_processor);
+
+  // At control rate the source only writes its first sample, and the modulations that run at audio rate read all of them.
+  for (Processor* processor : modulation_processors_) {
+    if (!processor->isControlRate() && processor->input(ModulationConnectionProcessor::kModulationInput)->source == change.source) return;
+  }
+  change.source->owner->setControlRate(true);
 }
 
 int SoundEngine::getNumActiveVoices() {

@@ -599,7 +599,7 @@ void MainComponent::updateConnectionIndicators() {
   auto modulationConnections = delegate->getModulations();
   for (int i = 0; i < modulationConnections.size(); i++) {
     if (auto mc = dynamic_cast<ConnectionComponent*>(ui_layer_.connections_.listBox.getComponentForRowNumber(i))) {
-      auto source = delegate->editorRequestsStatusOutput("modulation amount " + std::to_string(i + 1));
+      auto source = delegate->editorRequestsStatusOutput("modulation amount " + std::to_string(modulationConnections[i]->id.number));
       mc->indicator.setCurrentValue(source->value()[0]);
     }
   }
