@@ -108,6 +108,36 @@ std::string pasteTooMany() {
   return player.finite ? "" : "non-finite samples";
 }
 
+// When there's only room for the blocks' own modulations, the copies get those and not the ones of their amounts.
+std::string pasteTooManyOfAmounts() {
+  Player player({}, 44100.0);
+  auto& plugin = player.plugin;
+
+  constexpr int kOfOsc = model::MAX_MODULES_PER_TYPE;
+  constexpr int kOfFilter = 2;
+  constexpr int kOwn = kOfOsc + kOfFilter;
+  auto osc = addModulatedOsc(plugin, 1);
+  auto filter = plugin.editorAddedBlock2("filter", { 0, 1 });
+  if (!osc || !filter) return "couldn't connect the modulations to copy";
+  const auto of_osc = plugin.getModulations();
+  for (int i = 0; i < kOfFilter; i++) plugin.editorConnectedModulation(i, filter->name, "cutoff");
+
+  constexpr int kOfAmounts = model::MAX_MODULATIONS - 2 * kOwn;
+  static_assert(kOfAmounts > 0 && kOfAmounts <= kOfOsc * model::MAX_MODULES_PER_TYPE);
+  for (int i = 0; i < kOfAmounts; i++) plugin.editorConnectedModulation(i / kOfOsc, of_osc[i % kOfOsc]->name, "amount");
+  if ((int)plugin.getModulations().size() != kOwn + kOfAmounts) return "couldn't connect the modulations of amounts";
+
+  const auto pasted = plugin.editorPastedIndices({ *osc, *filter }, { 1, 0 });
+  if (pasted.size() != 2) return "couldn't paste";
+  for (auto [block, expected] : { std::pair { pasted[0], kOfOsc }, std::pair { pasted[1], kOfFilter } }) {
+    const int copied = (int)plugin.getModuleManager().getConnectionsOfTarget(block).size();
+    if (copied != expected) return block->name + " has " + std::to_string(copied) + " modulations of its own instead of " + std::to_string(expected);
+  }
+  if ((int)plugin.getModulations().size() != model::MAX_MODULATIONS) return "the wrong number of modulations after pasting";
+  if (silent(player)) return "silent after pasting";
+  return player.finite ? "" : "non-finite samples";
+}
+
 std::string loadTooMany() {
   juce::MemoryBlock state;
   {
@@ -415,7 +445,7 @@ int limitCheck() {
     std::cout << "limit-check: FAIL, " << type << ": " << error << std::endl;
     failed = 1;
   }
-  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns }, std::pair { "colors of modulators", &shareColors } }) {
+  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "pasting modulations of amounts", &pasteTooManyOfAmounts }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns }, std::pair { "colors of modulators", &shareColors } }) {
     const auto error = check();
     if (error.empty()) continue;
     std::cout << "limit-check: FAIL, " << name << ": " << error << std::endl;

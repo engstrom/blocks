@@ -167,6 +167,10 @@ private:
   std::string getPresetName();
   void setPresetName(const std::string& name);
 
+  // Copies the modulations of the first of each pair to the second, including the ones of their amounts, for as long as
+  // there's room. The caller holds getCriticalSection().
+  void copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets);
+
   juce::AudioPlayHead::CurrentPositionInfo position_info_;
 
   std::map<std::string, ValueBridge*> bridge_lookup_;

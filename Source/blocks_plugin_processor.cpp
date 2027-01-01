@@ -890,6 +890,22 @@ std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
   return preset;
 }
 
+void PluginProcessor::copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets) {
+  // Level by level, so that when they don't all fit, every block's own modulations go before the ones of their amounts.
+  for (size_t i = 0; i < targets.size(); i++) {
+    const auto [original, copy] = targets[i];
+    for (auto connection : getModuleManager().getConnectionsOfTarget(original)) {
+      auto model = getModuleManager().addConnection(connection->source, copy, connection->parameter_name_);
+      if (!model) return;
+      // Only the values, because it has no engine modulation to set until it's connected.
+      model->parameter_map_["amount"]->value = connection->parameter_map_["amount"]->value;
+      model->parameter_map_["bipolar"]->value = connection->parameter_map_["bipolar"]->value;
+      connectModulationFromModel(model);
+      targets.push_back({ connection, model });
+    }
+  }
+}
+
 std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) {
   const juce::ScopedLock edit(edit_lock_);
   Index top_left_index_of_section = copied_blocks[0].index;
@@ -900,6 +916,7 @@ std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(
   }
   Index delta = target - top_left_index_of_section;
   std::vector<std::shared_ptr<model::Block>> new_blocks;
+  std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> originals_and_copies;
   for (model::Block copied_block : copied_blocks) {
     Index index = copied_block.index;
     Index adjusted_index = index + delta;
@@ -917,16 +934,11 @@ std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(
     }
 
     new_blocks.push_back(new_block);
-    for (auto connection : getModuleManager().getConnectionsOfTarget(copied_block_now)) {
-      auto modulator = synth_->getModuleManager().getModule(connection->source->name);
-      auto target = synth_->getModuleManager().getModule(new_block->name);
-      auto model = synth_->getModuleManager().addConnection(modulator, target, connection->parameter_name_);
-      if (!model) break;
-      // Only the values, because it has no engine modulation to set until it's connected.
-      model->parameter_map_["amount"]->value = connection->parameter_map_["amount"]->value;
-      model->parameter_map_["bipolar"]->value = connection->parameter_map_["bipolar"]->value;
-      connectModulationFromModel(model);
-    }
+    originals_and_copies.push_back({ copied_block_now, new_block });
+  }
+  {
+    const juce::ScopedLock lock(getCriticalSection());
+    copyModulations(originals_and_copies);
   }
   block_updates_++;
   return new_blocks;
