@@ -500,7 +500,7 @@ int reloadCheck() {
     holdDuringLoad("right-clicking a block", to, find_osc, mouse_down, rightClick);
     holdDuringLoad("selecting a block by dragging around it", to, find_grid, start_selection, end_selection);
 
-    // Only before the editor has caught up. After that, adding to the new state is what a menu that is still open should do.
+    // Only before the editor has caught up. Then it closes the menu.
     for (auto& menu : menus) {
       const std::string when = menu.what + " before the editor shows a load";
       auto choose = open_menu(menu);
@@ -631,8 +631,7 @@ int reloadCheck() {
       PluginProcessor saving(folder);
       saving.setStateInformation(named.data(), (int)named.size());
       std::unique_ptr<juce::AudioProcessorEditor> its_editor(saving.createEditorIfNeeded());
-      // As a host does. Nothing finds what's under the mouse in an editor that's hidden.
-      its_editor->setVisible(true);
+      FakeWindow its_window(*its_editor);
       auto& popup = *findComponent<SavePopup>(*its_editor, [](auto&) { return true; });
       auto& its_layer = *findComponent<UILayer>(*its_editor, [](auto&) { return true; });
       auto save = [&](const juce::String& name) {
@@ -681,6 +680,42 @@ int reloadCheck() {
       its_layer.saveButton.on_click_();
       if (popup.getError().isNotEmpty()) check("opening the save popup again", "it still shows the error");
       if (popup.textEditor.getHeight() <= 0 || popup.saveButton.getHeight() <= 0) check("opening the save popup again", "there's no room for the name or the button");
+
+      juce::Component& its_main = *findComponent<gui::MainComponent>(*its_editor, [](auto&) { return true; });
+      auto& its_grid = getGrid(*its_editor);
+      auto findOpen = [&] { return findComponent<BasePopup>(*its_editor, [](auto& popup) { return popup.isVisible(); }); };
+      auto clickItsGrid = [&](juce::ModifierKeys button) {
+        const auto position = getCentre(its_grid, { 2, 1 });
+        its_main.mouseUp(makeDragEvent(its_grid, position, position, button));
+      };
+      auto openBlockMenu = [&] { rightClick(*findBlock(*its_editor, { 0, 0 })); };
+      const std::pair<std::string, std::function<void()>> popups[] = {
+        { "the save popup", [&] { its_layer.saveButton.on_click_(); } },
+        { "the list of presets", [&] { its_layer.preset_button_.on_click_(); } },
+        { "the list of modulators", [&] { its_layer.modulators_.plus_button_.on_click_(); } },
+        { "the list of blocks", [&] { clickItsGrid(juce::ModifierKeys::leftButtonModifier); } },
+        { "a block's menu", openBlockMenu },
+        { "the paste menu", [&] {
+          openBlockMenu();
+          finishAnimations();
+          if (auto menu = findOpen()) findComponent<ButtonGrid>(*menu, [](auto&) { return true; })->onClick({ 0, 0 });
+          finishAnimations();
+          clickItsGrid(juce::ModifierKeys::rightButtonModifier);
+        } }
+      };
+      for (auto& [name_of_popup, open] : popups) {
+        const auto when = "loading a state while " + name_of_popup + " is open";
+        load(saving, modulated);
+        finishAnimations();
+        open();
+        finishAnimations();
+        if (!findOpen() || canClick(its_layer.saveButton)) check(when, "it didn't open");
+        load(saving, modulated);
+        finishAnimations();
+        if (findOpen()) check(when, "it's still open");
+        if (!canClick(its_layer.saveButton)) check(when, "the window is still dimmed");
+        if (!canClick(*findBlock(*its_editor, { 0, 0 }))) check(when, "the block can't be clicked");
+      }
       saving.editorBeingDeleted(its_editor.get());
     }
     root.deleteRecursively();

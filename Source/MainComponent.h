@@ -117,6 +117,7 @@ private:
   void toggleGridItemSelection(GridComponent* grid, GridItemComponent* item, bool selected);
   void showBlocksPopup(Index index);
   std::vector<Component*> allPopups();
+  void closePopups();
   std::shared_ptr<model::Block> addBlock(int code, Index index);
   void removeBlock(GridItemComponent* block);
   void removeTab(GridItemComponent* tab);
