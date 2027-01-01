@@ -1,5 +1,5 @@
 // Goes over the synth's limits on blocks and modulators of each type and on modulations, and off its grid, and checks that
-// what doesn't fit is left out.
+// what doesn't fit is left out. Also checks the colors of modulators, which there are fewer of than modulators.
 
 #include "limit_check.h"
 #include "player.h"
@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <vector>
 
 namespace {
@@ -309,6 +310,80 @@ std::string loadModulations(bool reverse) {
   return player.finite ? "" : "non-finite samples";
 }
 
+std::string colorsOf(PluginProcessor& plugin, std::vector<int>& ids) {
+  ids.clear();
+  for (auto& modulator : plugin.getModulators2()) {
+    if (!modulator->colour.colour.isOpaque()) return modulator->name + " is transparent";
+    ids.push_back(modulator->colour.id);
+  }
+  return "";
+}
+
+int countDifferent(const std::vector<int>& ids) { return (int)std::set<int>(ids.begin(), ids.end()).size(); }
+
+// Adds every modulator, and loads them in another plugin. Modulators only share a color when there are more of them than
+// colors, whether the others were added or loaded.
+std::string shareColors() {
+  constexpr int kColors = ColourPool::kSize;
+  constexpr int kModulators = 3 * model::MAX_MODULES_PER_TYPE;
+  static_assert(kColors < kModulators);
+  auto add = [](PluginProcessor& plugin, int count) {
+    for (int i = 0; i < count; i++) {
+      bool added = false;
+      for (auto type : { "lfo", "envelope", "random" }) added = added || plugin.editorAddedModulator2(type);
+      if (!added) return false;
+    }
+    return true;
+  };
+  auto clear = [](PluginProcessor& plugin) {
+    while (!plugin.getModulators2().empty()) plugin.editorRemovedModulator(0);
+  };
+  auto load = [](PluginProcessor& plugin, const std::string& state) { plugin.setStateInformation(state.data(), (int)state.size()); };
+  auto save = [](PluginProcessor& plugin) {
+    juce::MemoryBlock state;
+    plugin.getStateInformation(state);
+    return state.toString().toStdString();
+  };
+
+  Player player({}, 44100.0);
+  std::vector<int> added;
+  if (!add(player.plugin, kColors - 1)) return "couldn't add as many as there are colors, less one";
+  const auto one_left = save(player.plugin);
+  if (!add(player.plugin, kModulators - kColors + 1)) return "couldn't add every modulator";
+  if (auto error = colorsOf(player.plugin, added); !error.empty()) return error;
+  if (countDifferent({ added.begin(), added.begin() + kColors }) != kColors) return "some of the first share a color";
+  const auto every = save(player.plugin);
+
+  Player other({}, 44100.0);
+  std::vector<int> loaded;
+  load(other.plugin, every);
+  if (auto error = colorsOf(other.plugin, loaded); !error.empty()) return "loaded, " + error;
+  if (loaded != added) return "loaded with other colors";
+
+  // Twice, because a color that went back more often than it was taken would come up again before the others.
+  for (int i = 0; i < 2; i++) {
+    clear(other.plugin);
+    if (!add(other.plugin, kColors)) return "couldn't add any after removing them all";
+    if (auto error = colorsOf(other.plugin, loaded); !error.empty()) return "after removing them all, " + error;
+    if (countDifferent(loaded) != kColors) return "some share a color after removing them all";
+  }
+
+  // Several times, because one that could get any color would sometimes get the only free one.
+  for (int i = 0; i < 5; i++) {
+    load(other.plugin, one_left);
+    if (!add(other.plugin, 1)) return "couldn't add one after loading";
+    if (auto error = colorsOf(other.plugin, loaded); !error.empty()) return "added after loading, " + error;
+    if (countDifferent(loaded) != kColors) return "one added after loading shares a color";
+  }
+
+  auto unknown = nlohmann::json::parse(one_left);
+  unknown["modulators"][0]["color"] = kColors;
+  unknown["modulators"][1]["color"] = -2;
+  load(other.plugin, unknown.dump());
+  if (auto error = colorsOf(other.plugin, loaded); !error.empty()) return "loaded with a color that doesn't exist, " + error;
+  return "";
+}
+
 // Loads a preset with settings for columns that aren't there, with the editor open.
 std::string loadMisplacedColumns() {
   Player player({}, 44100.0);
@@ -340,7 +415,7 @@ int limitCheck() {
     std::cout << "limit-check: FAIL, " << type << ": " << error << std::endl;
     failed = 1;
   }
-  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns } }) {
+  for (auto [name, check] : { std::pair { "connecting modulations", &connectTooMany }, std::pair { "pasting modulations", &pasteTooMany }, std::pair { "loading modulations", &loadTooMany }, std::pair { "loading misplaced blocks", &loadMisplaced }, std::pair { "loading misplaced columns", &loadMisplacedColumns }, std::pair { "colors of modulators", &shareColors } }) {
     const auto error = check();
     if (error.empty()) continue;
     std::cout << "limit-check: FAIL, " << name << ": " << error << std::endl;
