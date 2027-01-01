@@ -60,16 +60,11 @@ ModulationConnectionBank::ModulationConnectionBank() {
 
 ModulationConnectionBank::~ModulationConnectionBank() { }
 
-ModulationConnection* ModulationConnectionBank::createConnection(const std::string& source, const std::string& target, const std::string& parameter) {
-  for (auto& connection : all_connections_) {
-    std::string invalid_connection = "modulation_amount";
-    if (target != invalid_connection && isConnectionAvailable(connection.get())) {
-      connection->resetConnection(source, target, parameter);
-      connection->modulation_processor->setBipolar(ModulationConnection::isModulationSourceDefaultBipolar(source));
-      return connection.get();
-    }
-  }
-
-  return nullptr;
+ModulationConnection* ModulationConnectionBank::createConnection(int number, const std::string& source, const std::string& target, const std::string& parameter) {
+  auto connection = atIndex(number - 1);
+  if (!isConnectionAvailable(connection)) return nullptr;
+  connection->resetConnection(source, target, parameter);
+  connection->modulation_processor->setBipolar(ModulationConnection::isModulationSourceDefaultBipolar(source));
+  return connection;
 }
 } // namespace vital

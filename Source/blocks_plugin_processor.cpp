@@ -564,7 +564,7 @@ void PluginProcessor::replaceState(Preset preset, bool notify_editor) {
   for (auto presetConnection : connections) {
     const juce::ScopedLock lock(getCriticalSection());
     auto modulator = loaded_modules[presetConnection.source];
-    // A modulation can come before the one whose amount it changes. Loading them in another order would change their engine slots.
+    // A modulation can come before the one whose amount it changes. The editor lists them in the order they're loaded.
     auto loaded = loaded_modules.find(presetConnection.target);
     auto target = loaded != loaded_modules.end() ? loaded->second : getModuleManager().getModule(presetConnection.target);
     if (!target) continue;

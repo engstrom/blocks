@@ -58,7 +58,9 @@ class ModulationConnectionBank {
 public:
   ModulationConnectionBank();
   ~ModulationConnectionBank();
-  ModulationConnection* createConnection(const std::string& from, const std::string& to, const std::string& parameter);
+  // Modulating a modulation's amount finds it by its number, so it has to be in the slot with that number. Returns nullptr if
+  // the slot is in use.
+  ModulationConnection* createConnection(int number, const std::string& from, const std::string& to, const std::string& parameter);
 
   ModulationConnection* atIndex(int index) { return all_connections_[index].get(); }
   size_t numConnections() { return all_connections_.size(); }
@@ -98,7 +100,6 @@ typedef struct {
   ValueSwitch* poly_modulation_switch;
   ModulationConnectionProcessor* modulation_processor;
   bool disconnecting;
-  int num_audio_rate;
 } modulation_change;
 
 typedef std::map<std::string, Value*> control_map;

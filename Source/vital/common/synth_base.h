@@ -66,7 +66,7 @@ public:
   void connectModulation(int modulatorIndex, std::string targetName, std::string parameter);
   bool canModulate(const model::Module& target, const std::string& parameter_name);
   void connectModulationFromModel(std::shared_ptr<model::Connection> connection_model);
-  vital::ModulationConnection* createConnection(std::string modulator_name, std::string target_name, std::string parameter_name, float destination_scale);
+  vital::ModulationConnection* createConnection(int number, std::string modulator_name, std::string target_name, std::string parameter_name, float destination_scale);
 
   void valueChanged(const std::string& name, vital::mono_float value);
   void valueChangedThroughMidi(const std::string& name, vital::mono_float value) override;
