@@ -350,11 +350,13 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
 
 // MainComponent::Delegate
 void PluginProcessor::editorAdjustedModulator(std::string parameter_name, int index, float value) {
+  const juce::ScopedLock lock(getCriticalSection());
   auto modulator = synth_->getModuleManager().getModulator(index);
   modulator->parameter_map_[modulator->getParameterName(parameter_name)]->set(value);
 }
 
 void PluginProcessor::editorAdjustedBlock(Index index, int parameter, float value) {
+  const juce::ScopedLock lock(getCriticalSection());
   auto block = synth_->getModuleManager().getBlock(index);
 
   if (block->id.type == "delay") {
@@ -390,6 +392,7 @@ void PluginProcessor::editorChangedModulationMagnitude(int index, float magnitud
 }
 
 void PluginProcessor::editorChangedModulationPolarity(int index, bool bipolar) {
+  const juce::ScopedLock lock(getCriticalSection());
   synth_->getModuleManager().getConnection(index)->getParameter("bipolar")->set(bipolar);
 }
 
@@ -857,11 +860,8 @@ void PluginProcessor::editorEndedAdjustingColumn(std::string control, int column
 }
 
 void PluginProcessor::editorAdjustedColumn(std::string control, int column, float value) {
+  const juce::ScopedLock lock(getCriticalSection());
   getModuleManager().getColumnControl(column)->parameter_map_[control]->value_processor->set(value);
-}
-
-void PluginProcessor::setValue(std::string module_id, std::string parameter_name, float value) {
-  synth_->getModuleManager().getModule(module_id)->parameter_map_[parameter_name]->value_processor->set(value);
 }
 
 int PluginProcessor::findCurrentPreset() {
