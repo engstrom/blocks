@@ -10,6 +10,7 @@
 #include "gui/ModulatorComponent.h"
 #include "gui/ConnectionComponent.h"
 #include "gui/ModulatorsSideMenu.h"
+#include "vital/synth_strings.h"
 #include <algorithm>
 #include <functional>
 #include <iostream>
@@ -418,7 +419,25 @@ int reloadCheck() {
       if (!isConnected()) check(when, "the modulation isn't there after the drag");
     }
   }
-  modulators_menu.setVisible(false);
+
+  // Saved when the knob wasn't limited to the steps. The engine rounds these up from 0.2.
+  const std::pair<float, int> saved_tempos[] = { { -3.0f, 0 }, { 2.759f, 3 }, { 6.382f, 7 }, { 7.1f, 7 }, { 12.0f, 12 } };
+  for (auto [tempo, step] : saved_tempos) {
+    const std::string when = "loading a random modulator with a tempo of " + std::to_string(tempo);
+    load(plugin, states[2]);
+    plugin.editorAddedModulator2("random");
+    plugin.editorAdjustedModulator("tempo", 0, tempo);
+    load(plugin, getState(plugin));
+    auto knob = findKnob(*editor, "random", "tempo");
+    if (!knob) {
+      check(when, "the editor doesn't have the knob");
+      continue;
+    }
+    const auto shown = knob->value_label_.getText().toStdString();
+    if (knob->juce_slider_.getValue() != step) check(when, "the knob is at " + std::to_string(knob->juce_slider_.getValue()) + " instead of " + std::to_string(step));
+    if (shown != strings::kSyncedFrequencyNames[step]) check(when, "it shows " + shown + " instead of " + strings::kSyncedFrequencyNames[step]);
+    if (plugin.getModulators2()[0]->getParameter("tempo")->value_processor->value() != tempo) check(when, "showing it changed it");
+  }
 
   // The new state has as many rows as the old one, or a modulation that the drag also makes, or no rows.
   for (auto& to : { modulated, level_modulated, states[2] }) {
@@ -436,6 +455,7 @@ int reloadCheck() {
     holdDuringLoad("dragging a modulator off a knob that the load deletes", to, find_envelope, [&](auto& handle) {
       start_drag(handle);
       dragOver(handle, find_tempo());
+      if (plugin.getModulations().size() != 2) check("dragging a modulator onto a knob that a load deletes", "it didn't modulate the knob");
     }, [&](auto& handle) {
       dragOver(handle, find_level());
       end_drag(handle);
@@ -452,6 +472,8 @@ int reloadCheck() {
       return row ? &row->bipolarButton : nullptr;
     }, mouse_down, mouse_up);
   }
+
+  modulators_menu.setVisible(false);
 
   FakeWindow window(*editor);
   auto& grid = getGrid(*editor);
