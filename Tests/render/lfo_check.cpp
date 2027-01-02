@@ -1,6 +1,6 @@
 // Changes an LFO's wave while only some of the voices play, changes it back, and checks that the next note gets the chosen
 // wave. The voices share one drawing of the wave, and the next note can land on one that didn't play in between. Voices only
-// stop at an all sounds off message, which hosts can send when playback stops.
+// stop when a preset is loaded or at an all sounds off message, which hosts can send when playback stops.
 
 #include "lfo_check.h"
 #include "player.h"
