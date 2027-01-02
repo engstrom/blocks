@@ -1,7 +1,7 @@
-// Edits blocks, modulators and modulations and turns their knobs while one thread plays audio and another saves, as a host's
-// autosave can. Then loads states and prepares for playback while another thread saves. Built with -fsanitize=thread, it reports anything two
-// threads use at the same time. Without that it only notices a crash, a broken sound, a deadlock or a save of a half loaded
-// state.
+// Edits blocks, modulators and modulations and turns their knobs while one thread plays audio and another saves, as a
+// host's autosave can. Then loads states and prepares for playback while another thread saves. Built with
+// -fsanitize=thread, it reports anything two threads use at the same time. Without that it only notices a crash, a broken
+// sound, a deadlock or a save of a half loaded state.
 
 #include "edit_check.h"
 #include "player.h"
@@ -20,30 +20,31 @@ std::string save(PluginProcessor& plugin) {
 }
 
 // Turns a knob through each of the plugin's functions for it, though the editor doesn't use them all. Not every knob,
-// because each turn waits for the audio thread, which only lets go of its lock between blocks.
-void turnKnobs(PluginProcessor& plugin, bool up) {
+// because each turn waits for the audio thread, which only lets go of its lock between blocks. Goes back to the defaults
+// unless changed.
+void turnKnobs(PluginProcessor& plugin, bool changed) {
   auto turn = [&](auto& module, std::string name) {
     const auto parameter = module->getParameter(name);
-    plugin.editorAdjustedParameter(module->id, name, up ? parameter->max : parameter->default_value);
+    plugin.editorAdjustedParameter(module->id, name, changed ? parameter->min : parameter->default_value);
   };
   for (auto& block : plugin.getBlocks()) {
-    turn(block, block->parameters_.back()->name);
-    plugin.editorAdjustedBlock(block->index, 0, up ? block->parameters_[0]->max : block->parameters_[0]->default_value);
+    turn(block, block->parameters_[1]->name);
+    plugin.editorAdjustedBlock(block->index, 0, changed ? block->parameters_[0]->max : block->parameters_[0]->default_value);
   }
   turn(plugin.getModulators2()[0], "tempo");
-  plugin.editorAdjustedModulator("attack", 1, up ? 1.0f : 0.0f);
+  plugin.editorAdjustedModulator("attack", 1, changed ? 1.0f : 0.1495f);
 
   const auto modulations = plugin.getModulations();
   for (int i = 0; i < (int)modulations.size(); i++) {
     turn(modulations[i], "amount");
-    plugin.editorChangedModulationPolarity(i, up);
+    plugin.editorChangedModulationPolarity(i, changed);
   }
-  plugin.editorAdjustedColumn("level", 0, up ? 1.0f : 0.5f);
-  plugin.editorAdjustedColumn("pan", 0, up ? 1.0f : 0.0f);
+  plugin.editorAdjustedColumn("level", 0, changed ? 0.5f : 1.0f);
+  plugin.editorAdjustedColumn("pan", 0, changed ? 1.0f : 0.0f);
 }
 
 // Makes the editor's edits to blocks, modulators and modulations, except loading presets. Returns what went wrong.
-std::string editEverything(Player& player, bool wait) {
+std::string editEverything(Player& player, bool wait, bool turn_knobs) {
   auto& plugin = player.plugin;
   // Without waiting, edits land in the middle of the audio thread's rebuild after the edits before them.
   auto next = [&] { if (wait) player.waitForBlocks(2); };
@@ -69,15 +70,15 @@ std::string editEverything(Player& player, bool wait) {
   const auto pasted = plugin.editorPastedBlocks(plugin.editorCopiedBlocks({ osc->index, filter->index }), { 2, 0 });
   if (pasted.blocks.size() != 2 || !pasted.is_complete) return "couldn't paste";
   if (plugin.getModulations().size() != 8) return "couldn't paste every modulation";
-  turnKnobs(plugin, true);
+  if (turn_knobs) turnKnobs(plugin, true);
   next();
 
   plugin.editorRepositionedBlock({ 0, 1 }, { 1, 2 });
-  turnKnobs(plugin, false);
+  if (turn_knobs) turnKnobs(plugin, false);
   next();
 
   plugin.editorDisconnectedModulation(lfo->id, osc->name, "transpose");
-  turnKnobs(plugin, true);
+  if (turn_knobs) turnKnobs(plugin, true);
   next();
   plugin.editorRemovedBlock({ 0, 0 });
   next();
@@ -162,7 +163,8 @@ int editCheck() {
     }
   });
   std::string error;
-  for (int round = 0; round < kRounds && error.empty(); round++) error = editEverything(player, round % 2 == 0);
+  // Turning knobs waits for the audio thread, so the edits only follow right after each other in the rounds without it.
+  for (int round = 0; round < kRounds && error.empty(); round++) error = editEverything(player, round % 2 == 0, round % 4 < 2);
   done = true;
   audio.join();
   host.join();
