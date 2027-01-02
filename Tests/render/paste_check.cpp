@@ -1,5 +1,5 @@
 // Pastes an oscillator that has modulations, and checks that the copy gets the same ones with the same settings,
-// including the modulations of their amounts.
+// including the modulations of their amounts, whatever happened to the oscillator after it was copied.
 
 #include "paste_check.h"
 #include "player.h"
@@ -43,12 +43,16 @@ std::shared_ptr<model::Connection> find(PluginProcessor& plugin, const std::shar
   return plugin.getModuleManager().getConnection(plugin.getModulator2(modulation.modulator)->id, target->name, modulation.parameter);
 }
 
-bool connectAll(PluginProcessor& plugin, const std::shared_ptr<model::Block>& block) {
+bool connectAll(PluginProcessor& plugin, const std::shared_ptr<model::Block>& block, bool with_settings = true) {
   for (int i = 0; i < kCount; i++) {
     const auto& modulation = kModulations[i];
     const auto target = modulation.target == kBlock ? block->name : find(plugin, block, modulation.target)->name;
     plugin.editorConnectedModulation(modulation.modulator, target, modulation.parameter);
-    if (!find(plugin, block, i)) return false;
+    auto connected = find(plugin, block, i);
+    if (!connected) return false;
+    if (!with_settings) continue;
+    connected->parameter_map_["amount"]->set(modulation.amount);
+    connected->parameter_map_["bipolar"]->set(modulation.bipolar);
   }
   return true;
 }
@@ -86,15 +90,10 @@ std::string paste(bool used_before) {
   settle();
 
   if (!connectAll(plugin, osc)) return "couldn't connect a modulation";
-  for (int i = 0; i < kCount; i++) {
-    auto modulation = find(plugin, osc, i);
-    modulation->parameter_map_["amount"]->set(kModulations[i].amount);
-    modulation->parameter_map_["bipolar"]->set(kModulations[i].bipolar);
-  }
 
   std::vector<std::shared_ptr<model::Connection>> removed;
   if (used_before) {
-    if (!connectAll(plugin, other)) return "couldn't connect the modulations to remove";
+    if (!connectAll(plugin, other, false)) return "couldn't connect the modulations to remove";
     for (int i = 0; i < kCount; i++) removed.push_back(find(plugin, other, i));
     settle();
     // Disconnecting a modulation also disconnects the ones of its amount.
@@ -104,7 +103,7 @@ std::string paste(bool used_before) {
   if (plugin.getModulations().size() != kCount) return "couldn't set up the modulations to copy";
   settle();
 
-  const auto pasted = plugin.editorPastedIndices({ *osc }, { 1, 0 }).blocks;
+  const auto pasted = plugin.editorPastedBlocks(plugin.editorCopiedBlocks({ osc->index }), { 1, 0 }).blocks;
   if (pasted.size() != 1) return "couldn't paste";
   for (int i = 0; i < kCount; i++) {
     auto modulation = find(plugin, pasted[0], i);
@@ -121,10 +120,85 @@ std::string paste(bool used_before) {
   return player.finite ? "" : "non-finite samples";
 }
 
+// What happens to an oscillator or its modulators between copying and pasting it.
+enum class Change { deleted, name_taken, settings, modulator_deleted, modulator_name_taken };
+const std::pair<Change, const char*> kChanges[] = {
+  { Change::deleted, "a deleted block" },
+  { Change::name_taken, "a deleted block whose name was taken" },
+  { Change::settings, "a block whose settings were changed" },
+  { Change::modulator_deleted, "a block whose modulator was deleted" },
+  { Change::modulator_name_taken, "a block whose modulator was deleted and its name taken" },
+};
+
+// Returns what differs from the block that was copied.
+std::string pasteChanged(Change change) {
+  Player player({}, 44100.0);
+  auto& plugin = player.plugin;
+  auto settle = [&] { for (int i = 0; i < kSettleBlocks; i++) player.playBlock(kChord); };
+  constexpr float kTranspose = 7.0f;
+
+  auto osc = plugin.editorAddedBlock2("osc", { 0, 0 });
+  if (!osc) return "couldn't add a block";
+  for (auto modulator : kModulators)
+    if (!plugin.editorAddedModulator2(modulator)) return "couldn't add a modulator";
+  settle();
+  if (!connectAll(plugin, osc)) return "couldn't connect a modulation";
+  osc->parameter_map_["transpose"]->set(kTranspose);
+  settle();
+
+  const auto copied = plugin.editorCopiedBlocks({ osc->index });
+  const bool changes_modulator = change == Change::modulator_deleted || change == Change::modulator_name_taken;
+  if (change == Change::settings) {
+    osc->parameter_map_["transpose"]->set(-5.0f);
+    find(plugin, osc, 0)->parameter_map_["amount"]->set(0.0f);
+    plugin.editorDisconnectedModulation(plugin.getModulator2(1)->id, osc->name, "level");
+  } else if (changes_modulator) {
+    const auto name = plugin.getModulator2(0)->name;
+    plugin.editorRemovedModulator(0);
+    if (change == Change::modulator_name_taken) {
+      auto other = plugin.editorAddedModulator2(kModulators[0]);
+      if (!other || other->name != name) return "the new modulator didn't get the name";
+    }
+  } else {
+    const auto name = osc->name;
+    plugin.editorRemovedBlock(osc->index);
+    settle();
+    if (change == Change::name_taken) {
+      auto other = plugin.editorAddedBlock2("osc", { 0, 1 });
+      if (!other || other->name != name) return "the new block didn't get the name";
+      other->parameter_map_["transpose"]->set(-5.0f);
+    }
+  }
+  settle();
+
+  const auto [pasted, is_complete] = plugin.editorPastedBlocks(copied, { 1, 0 });
+  if (pasted.size() != 1) return "couldn't paste";
+  if (is_complete == changes_modulator) return is_complete ? "nothing says that a modulation is missing" : "it says that something is missing";
+  settle();
+  const float transpose = pasted[0]->parameter_map_["transpose"]->value_processor->value();
+  if (transpose != kTranspose) return "transpose is " + std::to_string(transpose) + " instead of " + std::to_string(kTranspose);
+  if (changes_modulator) {
+    // Only the envelope's modulation of the level is left. The ones of its amount and of the transpose were the LFO's.
+    const auto modulations = plugin.getModuleManager().getConnectionsOfTarget(pasted[0]);
+    if (modulations.size() != 1 || modulations[0]->parameter_name_ != "level") return "it doesn't have just the modulation whose modulator is left";
+    if (!plugin.getModuleManager().getConnectionsOfTarget(modulations[0]).empty()) return "the modulation that is left has one of a deleted modulator";
+    if (modulations[0]->parameter_map_["amount"]->value != kModulations[1].amount) return "the modulation that is left has the wrong amount";
+  } else if (auto wrong = wrongSetting(plugin, pasted[0]); !wrong.empty()) {
+    return wrong;
+  }
+  return player.finite ? "" : "non-finite samples";
+}
+
 }
 
 int pasteCheck() {
   int failed = 0;
+  for (auto [change, name] : kChanges) {
+    const auto error = pasteChanged(change);
+    if (error.empty()) continue;
+    std::cout << "paste-check: FAIL, " << name << ": " << error << std::endl;
+    failed = 1;
+  }
   for (bool used_before : { true, false }) {
     const auto error = paste(used_before);
     if (error.empty()) continue;

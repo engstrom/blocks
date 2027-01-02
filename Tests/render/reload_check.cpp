@@ -692,6 +692,24 @@ int reloadCheck() {
     check(what, compare(plugin, *editor));
   }
 
+  {
+    const auto what = "pasting a deleted block";
+    load(plugin, modulated);
+    const auto count = plugin.getBlocks().size();
+    const auto modulations = plugin.getModulations().size();
+    for (int choice : { 0, 1 }) {
+      open_block_menu();
+      if (auto choose = take_choice(1, 2)) choose({ 0, choice });
+    }
+    if (plugin.getBlocks().size() != count - 1) check(what, "it wasn't deleted");
+    clickGrid(juce::ModifierKeys::rightButtonModifier);
+    if (auto paste = take_choice(1, 1)) paste({ 0, 0 });
+    checkMessage(what, no_message);
+    if (plugin.getBlocks().size() != count) check(what, "it wasn't pasted");
+    if (plugin.getModulations().size() != modulations) check(what, "it has the wrong number of modulations");
+    check(what, compare(plugin, *editor));
+  }
+
   // The new state has the same blocks, or one where the block moves to, or none.
   for (auto& to : { modulated, states[0], states[2] }) {
     holdDuringLoad("moving a block", to, find_osc, mouse_down, move_down);

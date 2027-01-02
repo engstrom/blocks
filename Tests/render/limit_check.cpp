@@ -97,7 +97,7 @@ std::string pasteTooMany() {
 
   int row = 1;
   for (int expected : { model::MAX_MODULATIONS - kCopied, 0 }) {
-    const auto [pasted, is_complete] = plugin.editorPastedIndices({ *osc }, { 0, row++ });
+    const auto [pasted, is_complete] = plugin.editorPastedBlocks(plugin.editorCopiedBlocks({ osc->index }), { 0, row++ });
     if (pasted.size() != 1) return "couldn't paste";
     const int copied = (int)plugin.getModuleManager().getConnectionsOfTarget(pasted[0]).size();
     if (is_complete) return "nothing says that the copy doesn't have every modulation";
@@ -127,7 +127,7 @@ std::string pasteTooManyOfAmounts() {
   for (int i = 0; i < kOfAmounts; i++) plugin.editorConnectedModulation(i / kOfOsc, of_osc[i % kOfOsc]->name, "amount");
   if ((int)plugin.getModulations().size() != kOwn + kOfAmounts) return "couldn't connect the modulations of amounts";
 
-  const auto pasted = plugin.editorPastedIndices({ *osc, *filter }, { 1, 0 }).blocks;
+  const auto pasted = plugin.editorPastedBlocks(plugin.editorCopiedBlocks({ osc->index, filter->index }), { 1, 0 }).blocks;
   if (pasted.size() != 2) return "couldn't paste";
   for (auto [block, expected] : { std::pair { pasted[0], kOfOsc }, std::pair { pasted[1], kOfFilter } }) {
     const int copied = (int)plugin.getModuleManager().getConnectionsOfTarget(block).size();

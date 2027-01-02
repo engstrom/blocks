@@ -889,57 +889,80 @@ std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
   return preset;
 }
 
-bool PluginProcessor::copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets) {
-  // Level by level, so that when they don't all fit, every block's own modulations go before the ones of their amounts.
-  for (size_t i = 0; i < targets.size(); i++) {
-    const auto [original, copy] = targets[i];
-    for (auto connection : getModuleManager().getConnectionsOfTarget(original)) {
-      auto model = getModuleManager().addConnection(connection->source, copy, connection->parameter_name_);
-      if (!model) return false;
-      // Only the values, because it has no engine modulation to set until it's connected.
-      model->parameter_map_["amount"]->value = connection->parameter_map_["amount"]->value;
-      model->parameter_map_["bipolar"]->value = connection->parameter_map_["bipolar"]->value;
-      connectModulationFromModel(model);
-      targets.push_back({ connection, model });
-    }
+std::vector<model::CopiedModulation> PluginProcessor::copyModulations(std::shared_ptr<model::Module> target) {
+  std::vector<model::CopiedModulation> copied;
+  for (auto connection : getModuleManager().getConnectionsOfTarget(target)) {
+    copied.push_back({
+      .source = connection->source,
+      .source_times_retired = connection->source->times_retired,
+      .parameter_name = connection->parameter_name_,
+      .amount = connection->parameter_map_["amount"]->value,
+      .bipolar = connection->parameter_map_["bipolar"]->value,
+      .modulations = copyModulations(connection)
+    });
   }
-  return true;
+  return copied;
 }
 
-PluginProcessor::Pasted PluginProcessor::editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) {
+std::vector<model::CopiedBlock> PluginProcessor::editorCopiedBlocks(const std::vector<Index>& indices) {
   const juce::ScopedLock edit(edit_lock_);
-  Index top_left_index_of_section = copied_blocks[0].index;
-  for (model::Block block : copied_blocks) {
-    auto index = block.index;
-    if (block.index.column < top_left_index_of_section.column) top_left_index_of_section.column = block.index.column;
-    if (block.index.row < top_left_index_of_section.row) top_left_index_of_section.row = block.index.row;
+  const juce::ScopedLock lock(getCriticalSection());
+  std::vector<model::CopiedBlock> copied;
+  for (auto index : indices) {
+    auto block = getBlock2(index);
+    if (!block) continue;
+    std::map<std::string, float> values;
+    for (auto const& [name, parameter] : block->parameter_map_) values[name] = parameter->value_processor->value();
+    copied.push_back({ .type = block->id.type, .index = index, .values = values, .modulations = copyModulations(block) });
   }
-  Index delta = target - top_left_index_of_section;
+  return copied;
+}
+
+bool PluginProcessor::pasteModulations(std::vector<std::pair<const std::vector<model::CopiedModulation>*, std::shared_ptr<model::Module>>> targets) {
+  bool is_complete = true;
+  // Level by level, so that when they don't all fit, every block's own modulations go before the ones of their amounts.
+  for (size_t i = 0; i < targets.size(); i++) {
+    const auto [modulations, target] = targets[i];
+    for (auto const& copied : *modulations) {
+      if (copied.source->times_retired != copied.source_times_retired) {
+        is_complete = false;
+        continue;
+      }
+      auto model = getModuleManager().addConnection(copied.source, target, copied.parameter_name);
+      if (!model) return false;
+      // Only the values, because it has no engine modulation to set until it's connected.
+      model->parameter_map_["amount"]->value = copied.amount;
+      model->parameter_map_["bipolar"]->value = copied.bipolar;
+      connectModulationFromModel(model);
+      targets.push_back({ &copied.modulations, model });
+    }
+  }
+  return is_complete;
+}
+
+PluginProcessor::Pasted PluginProcessor::editorPastedBlocks(const std::vector<model::CopiedBlock>& copied_blocks, Index target) {
+  const juce::ScopedLock edit(edit_lock_);
+  Index top_left = copied_blocks[0].index;
+  for (auto const& copied : copied_blocks) {
+    top_left.column = std::min(top_left.column, copied.index.column);
+    top_left.row = std::min(top_left.row, copied.index.row);
+  }
+  const Index delta = target - top_left;
   std::vector<std::shared_ptr<model::Block>> new_blocks;
-  std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> originals_and_copies;
-  for (model::Block copied_block : copied_blocks) {
-    Index index = copied_block.index;
-    Index adjusted_index = index + delta;
-    auto new_block = synth_->addBlock(copied_block.id.type, adjusted_index);
+  std::vector<std::pair<const std::vector<model::CopiedModulation>*, std::shared_ptr<model::Module>>> targets;
+  for (auto const& copied : copied_blocks) {
+    auto new_block = synth_->addBlock(copied.type, copied.index + delta);
     if (!new_block) continue;
 
     const juce::ScopedLock lock(getCriticalSection());
-
-    // block might be moved/modified between copy and paste
-    auto copied_block_now = synth_->getModuleManager().getModule(copied_block.name);
-    if (!copied_block_now) continue;
-
-    for (auto const& [key, val] : copied_block_now->parameter_map_) {
-      new_block->parameter_map_[key]->set(val->value_processor->value());
-    }
-
+    for (auto const& [name, value] : copied.values) new_block->parameter_map_[name]->set(value);
     new_blocks.push_back(new_block);
-    originals_and_copies.push_back({ copied_block_now, new_block });
+    targets.push_back({ &copied.modulations, new_block });
   }
   bool is_complete = new_blocks.size() == copied_blocks.size();
   {
     const juce::ScopedLock lock(getCriticalSection());
-    if (!copyModulations(originals_and_copies)) is_complete = false;
+    if (!pasteModulations(targets)) is_complete = false;
   }
   block_updates_++;
   return { new_blocks, is_complete };

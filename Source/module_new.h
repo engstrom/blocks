@@ -24,6 +24,8 @@ public:
   bool isActive = false;
   bool isChild = false;
   int length = 1;
+  // Goes up whenever the module is deleted, because the pool uses the same object again for the next one with its name.
+  int times_retired = 0;
 
   Module(std::string prefix, int number): name(prefix + " " + std::to_string(number)) {
     id = { prefix, number };
