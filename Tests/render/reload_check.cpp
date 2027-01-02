@@ -2,7 +2,7 @@
 // editor shows the blocks of the last one and no others. Also loads one while the mouse holds a knob, a block or a row of
 // a list, while a menu is open, or just before the new preset button is pressed. Also checks the preset's name, what
 // the preset arrows choose, saving a preset, loads before playback is prepared, and dragging a modulator over a knob that it
-// already modulates.
+// already modulates, and the message about something that there was no room to add.
 
 #include "reload_check.h"
 #include "player.h"
@@ -10,11 +10,14 @@
 #include "gui/ModulatorComponent.h"
 #include "gui/ConnectionComponent.h"
 #include "gui/ModulatorsSideMenu.h"
+#include "gui/LimitMessage.h"
+#include "model/ModelConstants.h"
 #include "vital/synth_strings.h"
 #include <algorithm>
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -564,6 +567,130 @@ int reloadCheck() {
   const auto modulators = plugin.getModulators2().size();
   add_modulator();
   if (plugin.getModulators2().size() != modulators + 1) check("adding a modulator", "nothing happened");
+
+  // What can't be added for lack of room gets a message, and nothing else does.
+  auto& message = *findComponent<LimitMessage>(*editor, [](auto&) { return true; });
+  auto checkMessage = [&](const std::string& when, const juce::String& expected) {
+    const auto shown = message.isVisible() ? message.getText() : juce::String();
+    if (shown != expected) check(when, "the message is \"" + shown.toStdString() + "\" instead of \"" + expected.toStdString() + "\"");
+  };
+  const juce::String no_message;
+  auto find_pan = [&]() -> BlocksSlider& { return *findKnob(*editor, "column control", "pan"); };
+  const auto find_cursor = [&]() -> Cursor& { return *findComponent<Cursor>(*editor, [](auto&) { return true; }); };
+  // The knob fades out to show that it's being modulated.
+  auto isAnimated = [](BlocksSlider& knob) { return knob.juce_slider_.getAlpha() < 0.5f; };
+
+  load(plugin, states[2]);
+  plugin.editorAddedBlock2("osc", { 0, 0 });
+  for (int i = 0; i < model::MAX_MODULES_PER_TYPE; i++) {
+    plugin.editorAddedModulator2("lfo");
+    for (auto parameter : { "transpose", "tune", "level", "pan" }) plugin.editorConnectedModulation(i, "osc 1", parameter);
+    plugin.editorConnectedModulation(i, "column control 1", "level");
+  }
+  const auto full = getState(plugin);
+  if (plugin.getModulations().size() != model::MAX_MODULATIONS) check("making as many modulations as there's room for", "there are " + std::to_string(plugin.getModulations().size()));
+  load(plugin, full);
+  checkMessage("loading a state with every modulation in use", no_message);
+  modulators_menu.setVisible(true);
+  // The last menu's dimming is still in front of the knobs.
+  finishAnimations();
+  const juce::String all_modulations = "All 40 modulations are in use";
+  if (auto handle = find_lfo()) {
+    const std::string when = "dragging a modulator onto a knob with every modulation in use";
+    start_drag(*handle);
+    dragOver(*handle, find_level());
+    checkMessage("dragging a modulator onto a knob that it already modulates", no_message);
+    dragOver(*handle, find_pan().juce_slider_);
+    if (getState(plugin) != full) check(when, "the state changed");
+    checkMessage(when, all_modulations);
+    if (isAnimated(find_pan())) check(when, "the knob looks modulated");
+    if (find_cursor().is_selecting_) check(when, "the cursor looks like it's modulating");
+    dragOver(*handle, *editor);
+    end_drag(*handle);
+    if (getState(plugin) != full) check(when, "the state changed after the drag");
+  } else {
+    check("dragging a modulator with every modulation in use", "the editor doesn't have it");
+  }
+
+  const auto hit = editor->getComponentAt(editor->getLocalPoint(&message, message.getLocalBounds().getCentre()));
+  if (message.getBounds().isEmpty() || !hit || hit == &message) check("clicking the message", "it's in the way, or isn't in the window");
+  finishAnimations();
+  checkMessage("half a second after the message appears", all_modulations);
+  const auto appeared = juce::Time::getMillisecondCounter();
+  while (message.isVisible() && juce::Time::getMillisecondCounter() - appeared < 10000) finishAnimations();
+  checkMessage("waiting for the message to go", no_message);
+
+  plugin.editorDisconnectedModulation(0);
+  load(plugin, getState(plugin));
+  if (auto handle = find_lfo()) {
+    const std::string when = "dragging a modulator onto a knob with one modulation left";
+    start_drag(*handle);
+    dragOver(*handle, find_pan().juce_slider_);
+    if (plugin.getModulations().size() != model::MAX_MODULATIONS) check(when, "it didn't modulate the knob");
+    checkMessage(when, no_message);
+    if (!isAnimated(find_pan())) check(when, "the knob doesn't look modulated");
+    if (!find_cursor().is_selecting_) check(when, "the cursor doesn't look like it's modulating");
+    dragOver(*handle, *editor);
+    if (isAnimated(find_pan())) check(when, "the knob still looks modulated after the drag left it");
+    end_drag(*handle);
+  }
+  modulators_menu.setVisible(false);
+
+  const char* modulator_messages[] = { "All 8 LFOs are in use", "All 8 envelopes are in use", "All 8 random modulators are in use" };
+  for (int type = 0; type < (int)std::size(modulator_messages); type++) {
+    const std::string when = "adding a modulator, type " + std::to_string(type);
+    load(plugin, states[2]);
+    for (int i = 0; i < model::MAX_MODULES_PER_TYPE; i++) modulators_menu.on_added_modulator_(type);
+    checkMessage(when + ", with room for it", no_message);
+    modulators_menu.on_added_modulator_(type);
+    checkMessage(when + ", without room for it", modulator_messages[type]);
+    if (plugin.getModulators2().size() != model::MAX_MODULES_PER_TYPE) check(when, "the wrong number were added");
+  }
+  load(plugin, states[2]);
+  checkMessage("loading a state while the message shows", no_message);
+
+  const std::pair<Index, const char*> block_messages[] = {
+    { { 0, 0 }, "All 8 oscillators are in use" }, { { 0, 1 }, "All 8 noise blocks are in use" }, { { 0, 2 }, "All 8 filters are in use" },
+    { { 0, 3 }, "All 8 drives are in use" }, { { 0, 4 }, "All 8 flangers are in use" }, { { 1, 0 }, "All 8 reverbs are in use" },
+    { { 1, 1 }, "All 8 delays are in use" }, { { 1, 2 }, "All 8 choruses are in use" }, { { 1, 3 }, "All 8 phasers are in use" }
+  };
+  for (auto& [choice, expected] : block_messages) {
+    const auto type = (choice.column == 0 ? model::block_popup_column_one : model::block_popup_column_two)[choice.row].toStdString();
+    for (bool has_room : { true, false }) {
+      const std::string when = "adding a " + type + (has_room ? " with room for it" : " without room for it");
+      std::vector<Placed> placed;
+      for (int i = 0; i < model::MAX_MODULES_PER_TYPE - (has_room ? 1 : 0); i++) placed.push_back({ type.c_str(), { 3 + i / 4, i % 4 } });
+      load(plugin, makeState(placed));
+      clickGrid(juce::ModifierKeys::leftButtonModifier);
+      auto choose = take_choice(2, 0);
+      if (!choose) {
+        check(when, "the menu didn't open");
+        continue;
+      }
+      choose(choice);
+      checkMessage(when, has_room ? no_message : juce::String(expected));
+      if (plugin.getBlocks().size() != model::MAX_MODULES_PER_TYPE) check(when, "the wrong number were added");
+      check(when, compare(plugin, *editor));
+    }
+  }
+
+  const std::vector<Placed> every_osc = { { "osc", { 0, 0 } }, { "osc", { 0, 1 } }, { "osc", { 0, 2 } }, { "osc", { 0, 3 } },
+    { "osc", { 1, 0 } }, { "osc", { 1, 1 } }, { "osc", { 1, 2 } }, { "osc", { 1, 3 } } };
+  const juce::String not_everything = "Not everything could be pasted";
+  for (auto& [what, state, expected] : { std::tuple { "pasting a block", modulated, no_message },
+      std::tuple { "pasting a block without room for its modulations", full, not_everything },
+      std::tuple { "pasting a block without room for it", makeState(every_osc), not_everything } }) {
+    load(plugin, state);
+    menus[3].open();
+    auto paste = take_choice(1, 1);
+    if (!paste) {
+      check(what, "the menu didn't open");
+      continue;
+    }
+    paste({ 0, 0 });
+    checkMessage(what, expected);
+    check(what, compare(plugin, *editor));
+  }
 
   // The new state has the same blocks, or one where the block moves to, or none.
   for (auto& to : { modulated, states[0], states[2] }) {

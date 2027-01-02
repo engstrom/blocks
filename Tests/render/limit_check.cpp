@@ -70,11 +70,10 @@ std::string connectTooMany() {
 
   const char* one_more = kParameters[kParametersAtLimit];
   const auto lfo = plugin.getModulator2(0)->id;
-  plugin.editorConnectedModulation(0, osc->name, one_more);
+  if (plugin.editorConnectedModulation(0, osc->name, one_more)) return "it says that it connected one over the limit";
   if (count() != model::MAX_MODULATIONS) return "connected one over the limit";
   if (silent(player)) return "silent after connecting one over the limit";
 
-  // The editor connects a modulator while it's dragged over a knob, and disconnects it when it leaves, connected or not.
   plugin.editorDisconnectedModulation(lfo, osc->name, one_more);
   if (count() != model::MAX_MODULATIONS) return "disconnecting the one over the limit removed another";
   if (silent(player)) return "silent after disconnecting the one over the limit";
@@ -98,9 +97,10 @@ std::string pasteTooMany() {
 
   int row = 1;
   for (int expected : { model::MAX_MODULATIONS - kCopied, 0 }) {
-    const auto pasted = plugin.editorPastedIndices({ *osc }, { 0, row++ });
+    const auto [pasted, is_complete] = plugin.editorPastedIndices({ *osc }, { 0, row++ });
     if (pasted.size() != 1) return "couldn't paste";
     const int copied = (int)plugin.getModuleManager().getConnectionsOfTarget(pasted[0]).size();
+    if (is_complete) return "nothing says that the copy doesn't have every modulation";
     if (copied != expected) return "the copy has " + std::to_string(copied) + " modulations instead of " + std::to_string(expected);
     if (silent(player)) return "silent after pasting";
   }
@@ -127,7 +127,7 @@ std::string pasteTooManyOfAmounts() {
   for (int i = 0; i < kOfAmounts; i++) plugin.editorConnectedModulation(i / kOfOsc, of_osc[i % kOfOsc]->name, "amount");
   if ((int)plugin.getModulations().size() != kOwn + kOfAmounts) return "couldn't connect the modulations of amounts";
 
-  const auto pasted = plugin.editorPastedIndices({ *osc, *filter }, { 1, 0 });
+  const auto pasted = plugin.editorPastedIndices({ *osc, *filter }, { 1, 0 }).blocks;
   if (pasted.size() != 2) return "couldn't paste";
   for (auto [block, expected] : { std::pair { pasted[0], kOfOsc }, std::pair { pasted[1], kOfFilter } }) {
     const int copied = (int)plugin.getModuleManager().getConnectionsOfTarget(block).size();

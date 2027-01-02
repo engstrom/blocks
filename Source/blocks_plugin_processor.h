@@ -86,7 +86,7 @@ public:
   void editorChangedTabLength(int column, int length) override;
   juce::Array<int> editorRequestsActiveColumns() override;
 
-  std::vector<std::shared_ptr<model::Block>> editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) override;
+  Pasted editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) override;
   void editorRemovedTab(int column) override;
   void editorRemovedBlock(Index index) override;
   void editorRepositionedBlock(Index from, Index to) override;
@@ -98,7 +98,7 @@ public:
   void editorDisconnectedModulation(int index) override;
   void editorDisconnectedModulation(ID source_id, std::string target_name, std::string parameter) override;
   bool editorSavedPreset(std::string name) override;
-  void editorConnectedModulation(int modulatorIndex, std::string target_name, std::string parameter) override;
+  bool editorConnectedModulation(int modulatorIndex, std::string target_name, std::string parameter) override;
   void editorChangedBlockLength(Index index, int length) override;
   void editorAdjustedModulator(std::string parameter_name, int modulator, float value) override;
   void editorRemovedModulator(int index) override;
@@ -168,8 +168,8 @@ private:
   void setPresetName(const std::string& name);
 
   // Copies the modulations of the first of each pair to the second, including the ones of their amounts, for as long as
-  // there's room. The caller holds getCriticalSection().
-  void copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets);
+  // there's room. Returns false if there wasn't room for them all. The caller holds getCriticalSection().
+  bool copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets);
 
   juce::AudioPlayHead::CurrentPositionInfo position_info_;
 

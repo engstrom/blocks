@@ -456,13 +456,12 @@ void PluginProcessor::editorRepositionedBlock(Index from, Index to) {
   block_updates_++;
 }
 
-void PluginProcessor::editorConnectedModulation(int modulatorIndex, std::string target_name, std::string parameter) {
-  synth_->connectModulation(modulatorIndex, target_name, parameter);
+bool PluginProcessor::editorConnectedModulation(int modulatorIndex, std::string target_name, std::string parameter) {
+  return synth_->connectModulation(modulatorIndex, target_name, parameter);
 }
 
 void PluginProcessor::editorDisconnectedModulation(ID source_id, std::string target_name, std::string parameter) { // remove modulator index and add source id
   auto connection = synth_->getModuleManager().getConnection(source_id, target_name, parameter);
-  // The editor also asks for this when the modulation couldn't be connected.
   if (!connection) return;
   disconnect(connection);
 }
@@ -890,13 +889,13 @@ std::optional<Preset> PluginProcessor::editorNavigatedPreset(bool next) {
   return preset;
 }
 
-void PluginProcessor::copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets) {
+bool PluginProcessor::copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets) {
   // Level by level, so that when they don't all fit, every block's own modulations go before the ones of their amounts.
   for (size_t i = 0; i < targets.size(); i++) {
     const auto [original, copy] = targets[i];
     for (auto connection : getModuleManager().getConnectionsOfTarget(original)) {
       auto model = getModuleManager().addConnection(connection->source, copy, connection->parameter_name_);
-      if (!model) return;
+      if (!model) return false;
       // Only the values, because it has no engine modulation to set until it's connected.
       model->parameter_map_["amount"]->value = connection->parameter_map_["amount"]->value;
       model->parameter_map_["bipolar"]->value = connection->parameter_map_["bipolar"]->value;
@@ -904,9 +903,10 @@ void PluginProcessor::copyModulations(std::vector<std::pair<std::shared_ptr<mode
       targets.push_back({ connection, model });
     }
   }
+  return true;
 }
 
-std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) {
+PluginProcessor::Pasted PluginProcessor::editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) {
   const juce::ScopedLock edit(edit_lock_);
   Index top_left_index_of_section = copied_blocks[0].index;
   for (model::Block block : copied_blocks) {
@@ -936,12 +936,13 @@ std::vector<std::shared_ptr<model::Block>> PluginProcessor::editorPastedIndices(
     new_blocks.push_back(new_block);
     originals_and_copies.push_back({ copied_block_now, new_block });
   }
+  bool is_complete = new_blocks.size() == copied_blocks.size();
   {
     const juce::ScopedLock lock(getCriticalSection());
-    copyModulations(originals_and_copies);
+    if (!copyModulations(originals_and_copies)) is_complete = false;
   }
   block_updates_++;
-  return new_blocks;
+  return { new_blocks, is_complete };
 }
 
 void PluginProcessor::editorStartedAdjustingParameter(ID& id, std::string& parameter_name, bool started) {

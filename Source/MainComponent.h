@@ -23,6 +23,7 @@
 #include "gui/controls/SavePopup.h"
 #include "gui/slider_container.h"
 #include "gui/modulation_state_manager.h"
+#include "gui/LimitMessage.h"
 
 namespace gui {
 class MainComponent final: public Component,
@@ -92,15 +93,17 @@ private:
   ButtonGridPopup presets_popup_;
   ButtonGridPopup copy_delete_popup_;
   ButtonGridPopup paste_popup_;
+  LimitMessage limit_message_;
 
   bool multiple_selection_ = false;
   bool is_adjusting_inspector_ = false;
 
-  void hovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) override;
+  bool hovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) override;
   void unhovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) override;
 
   void setupInspector();
   void clear();
+  void showLimit(int limit, const String& what);
   void resizeGrid();
   void resizeTabContainer();
   void resizeInspector();
@@ -190,6 +193,12 @@ private:
 };
 
 struct MainComponent::Delegate {
+  struct Pasted {
+    std::vector<std::shared_ptr<model::Block>> blocks;
+    // Whether every block could be pasted, with all of its modulations.
+    bool is_complete;
+  };
+
   // virtual std::shared_ptr<Tab> editorAddedTab(int column) = 0;
   virtual void editorRepositionedTab(int oldColumn, int newColumn) = 0;
   virtual void editorChangedTabLength(int column, int times) = 0;
@@ -200,7 +209,8 @@ struct MainComponent::Delegate {
   virtual void editorAdjustedBlock(Index moduleIndex, int parameterIndex, float value) = 0;
   virtual void editorAdjustedTab(int column, int parameterIndex, float value) = 0;
   virtual void editorAdjustedModulator(std::string parameter_name, int index, float value) = 0;
-  virtual void editorConnectedModulation(int modulator_index, std::string target_name, std::string parameter) = 0;
+  // Returns false if it's connected already, or there's no room for another.
+  virtual bool editorConnectedModulation(int modulator_index, std::string target_name, std::string parameter) = 0;
   virtual void editorChangedModulationMagnitude(int modulationConnectionIndex, float magnitude) = 0;
   virtual void editorChangedModulationPolarity(int index, bool bipolar) = 0;
   virtual void editorDisconnectedModulation(int index) = 0;
@@ -218,7 +228,7 @@ struct MainComponent::Delegate {
   virtual void editorChangedBlockLength(Index index, int times) = 0;
   // Returns false if it couldn't be saved.
   virtual bool editorSavedPreset(std::string name) = 0;
-  virtual std::vector<std::shared_ptr<model::Block>> editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) = 0;
+  virtual Pasted editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) = 0;
   virtual std::optional<Preset> editorNavigatedPreset(bool next) = 0;
 
   virtual Array<MPENote> editorRequestsCurrentlyPlayingNotes() = 0;
