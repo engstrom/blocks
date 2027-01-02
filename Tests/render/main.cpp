@@ -5,6 +5,7 @@
 //   blocks_render compare <a> <b> [max-difference-dB]
 //   blocks_render reverb-check
 //   blocks_render playhead-check <preset.blocks>
+//   blocks_render instance-check <preset.blocks>...
 //   blocks_render add-remove-check <preset.blocks>
 //   blocks_render modulation-check
 //   blocks_render modulatable-check
@@ -20,6 +21,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "vital/synthesis/effects/reverb.h"
+#include "vital/synthesis/framework/utils.h"
+#include "vital/synthesis/producers/synth_oscillator.h"
 #include "add_remove_check.h"
 #include "defaults_check.h"
 #include "edit_check.h"
@@ -33,6 +36,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -46,24 +50,33 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 namespace {
 
 constexpr unsigned char kJunk = 0xa5;
+constexpr std::uint32_t kJunkWord = 0xa5a5a5a5;
 std::atomic<bool> fill_new_memory { false };
+std::atomic<std::uint32_t> memory_fill { kJunkWord };
 
-struct ScopedJunkFill {
-  ScopedJunkFill() { fill_new_memory = true; }
-  ~ScopedJunkFill() { fill_new_memory = false; }
+struct ScopedMemoryFill {
+  explicit ScopedMemoryFill(std::uint32_t word = kJunkWord) {
+    memory_fill = word;
+    fill_new_memory = true;
+  }
+  ~ScopedMemoryFill() { fill_new_memory = false; }
 };
 
 void* allocate(std::size_t size) {
   void* memory = std::malloc(size > 0 ? size : 1);
   if (memory == nullptr) throw std::bad_alloc();
-  if (fill_new_memory) std::memset(memory, kJunk, size);
+  if (fill_new_memory) {
+    const std::uint32_t word = memory_fill;
+    for (std::size_t i = 0; i < size; i += sizeof(word))
+      std::memcpy(static_cast<char*>(memory) + i, &word, std::min(sizeof(word), size - i));
+  }
   return memory;
 }
 
 } // namespace
 
 // New memory often happens to be zeroed, which hides a buffer that nothing cleared. Replacing these for the whole
-// renderer lets reverbCheck() fill it with junk instead, the same way on every platform.
+// renderer lets reverbCheck() and instanceCheck() fill it themselves, the same way on every platform.
 void* operator new(std::size_t size) { return allocate(size); }
 void* operator new[](std::size_t size) { return allocate(size); }
 void operator delete(void* memory) noexcept { std::free(memory); }
@@ -130,6 +143,14 @@ struct TestPlayHead: juce::AudioPlayHead {
 };
 
 float toDb(float gain) { return gain > 0.0f ? 20.0f * std::log10(gain) : -200.0f; }
+
+// Gives the next processor the same random numbers every time. Otherwise each one in a process gets its own, and two renders
+// of a preset differ. The oscillators' shared table is made first because the first oscillator in a process makes it, which
+// uses up a seed that later ones don't.
+void restartRandomNumbers() {
+  vital::RandomValues::instance();
+  vital::utils::RandomGenerator::next_seed_ = 0;
+}
 
 // Plays kPhrase through a fresh processor. With no play_head, the processor runs without one, as in some hosts.
 void renderPreset(const std::string& preset, juce::AudioPlayHead* play_head, juce::AudioBuffer<float>& output) {
@@ -245,7 +266,7 @@ bool allZero(const vital::mono_float* data, int count) {
   return std::all_of(data, data + count, [](vital::mono_float value) { return value == 0.0f; });
 }
 
-// If the operator new above weren't the one in use, reverbCheck() could pass without testing anything.
+// If the operator new above weren't the one in use, a check that fills memory could pass without testing anything.
 // Volatile, because the compiler may otherwise assume that new memory has no particular contents.
 bool newMemoryHoldsJunk() {
   constexpr size_t kSize = 1 << 20;
@@ -258,7 +279,7 @@ bool newMemoryHoldsJunk() {
 
 // A sample-rate change reallocates the reverb's buffers without a hardReset(), so they must come back zeroed.
 int reverbCheck() {
-  const ScopedJunkFill fill;
+  const ScopedMemoryFill fill;
   if (!newMemoryHoldsJunk()) {
     std::cout << "reverb-check: FAIL, new memory isn't filled with junk, so an uncleared buffer could go unnoticed\n";
     return 1;
@@ -319,60 +340,32 @@ const PlayHeadCase kPlayHeadCases[] = {
   { "control: playing at beat 16", false, true, true, 120.0, 16.0, false },
 };
 
-// Renders one case to a 32-bit float WAV. playhead-check runs each case in its own process because a second
-// processor in the same process doesn't render exactly like the first.
-int playheadRender(int index, const juce::File& preset_file, const juce::File& out_file) {
-  auto preset = preset_file.loadFileAsString().toStdString();
-  if (preset.empty() || index < 0 || index >= (int)std::size(kPlayHeadCases)) return 2;
-
-  const auto& test = kPlayHeadCases[index];
-  TestPlayHead play_head;
-  play_head.has_position = test.has_position;
-  play_head.playing = test.playing;
-  play_head.bpm = test.bpm;
-  play_head.ppq = test.ppq;
-  juce::AudioBuffer<float> output;
-  renderPreset(preset, test.null_play_head ? nullptr : &play_head, output);
-
-  out_file.deleteFile();
-  std::unique_ptr<juce::OutputStream> stream = out_file.createOutputStream();
-  if (!stream) return 2;
-  juce::WavAudioFormat wav;
-  auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions().withSampleRate(kSampleRate).withNumChannels(2).withBitsPerSample(32)
-                                                .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
-  return writer && writer->writeFromAudioSampleBuffer(output, 0, output.getNumSamples()) ? 0 : 2;
-}
-
 int playheadCheck(const juce::File& preset_file) {
-  const auto self = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
-  const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("blocks-playhead-check", "", false);
-  dir.createDirectory();
+  const auto preset = preset_file.loadFileAsString().toStdString();
+  if (preset.empty()) {
+    std::cerr << "cannot read " << preset_file.getFullPathName() << "\n";
+    return 2;
+  }
 
   std::vector<juce::AudioBuffer<float>> renders(std::size(kPlayHeadCases));
   for (int i = 0; i < (int)std::size(kPlayHeadCases); i++) {
-    const auto out = dir.getChildFile(juce::String(i) + ".wav");
-    juce::ChildProcess child;
-    double sample_rate = 0.0;
-    if (!child.start(juce::StringArray { self.getFullPathName(), "playhead-render", juce::String(i), preset_file.getFullPathName(), out.getFullPathName() }, 0)
-        || !child.waitForProcessToFinish(120000) || child.getExitCode() != 0 || !load(out, renders[i], sample_rate)) {
-      std::cout << "playhead-check: FAIL, " << kPlayHeadCases[i].name << ": render crashed or exited with an error\n";
-      renders[i].setSize(0, 0);
-    }
+    const auto& test = kPlayHeadCases[i];
+    TestPlayHead play_head;
+    play_head.has_position = test.has_position;
+    play_head.playing = test.playing;
+    play_head.bpm = test.bpm;
+    play_head.ppq = test.ppq;
+    restartRandomNumbers();
+    renderPreset(preset, test.null_play_head ? nullptr : &play_head, renders[i]);
   }
-  dir.deleteRecursively();
 
   const auto& baseline = renders[0];
-  if (baseline.getNumSamples() == 0) return 1;
   int failed = 0;
   for (int i = 0; i < (int)std::size(kPlayHeadCases); i++) {
     const auto& test = kPlayHeadCases[i];
-    if (renders[i].getNumSamples() == 0) {
-      failed = 1;
-      continue;
-    }
     const bool finite = isFinite(renders[i]);
     const float difference = largestDifference(renders[i], baseline);
-    const bool matches = renders[i].getNumSamples() == baseline.getNumSamples() && difference == 0.0f;
+    const bool matches = difference == 0.0f;
     if (!finite || matches != test.should_match) {
       std::cout << "playhead-check: FAIL, " << test.name << ": " << (finite ? "" : "non-finite samples, ")
                 << (matches ? "same as the baseline" : "differs from the baseline by up to " + std::to_string(toDb(difference)) + " dB") << "\n";
@@ -380,6 +373,70 @@ int playheadCheck(const juce::File& preset_file) {
     }
   }
   if (!failed) std::cout << "playhead-check: ok\n";
+  return failed;
+}
+
+// Processors in one process may share nothing that changes the sound except the seeds of their random numbers.
+//
+// A later instance can also get memory that an earlier one freed, with its values still in it. Which memory it gets
+// depends on the platform, so each render gets filled memory instead: junk for the first, and for the second a small
+// number that a member nobody set could mistake for a real setting. Filling only the second could hide a fault,
+// because the first would then get whatever the preset before it left behind.
+int instanceCheck(const juce::StringArray& preset_paths) {
+  constexpr std::uint32_t kPlausibleSetting = 1;
+  {
+    const ScopedMemoryFill fill;
+    if (!newMemoryHoldsJunk()) {
+      std::cout << "instance-check: FAIL, new memory isn't filled, so this would test nothing\n";
+      return 1;
+    }
+  }
+
+  int failed = 0;
+  bool seeds_matter = false;
+  for (const auto& path : preset_paths) {
+    const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(path);
+    const auto preset = file.loadFileAsString().toStdString();
+    if (preset.empty()) {
+      std::cerr << "cannot read " << file.getFullPathName() << "\n";
+      return 2;
+    }
+
+    juce::AudioBuffer<float> first, same_seeds;
+    restartRandomNumbers();
+    {
+      const ScopedMemoryFill fill;
+      renderPreset(preset, nullptr, first);
+    }
+    restartRandomNumbers();
+    {
+      const ScopedMemoryFill fill(kPlausibleSetting);
+      renderPreset(preset, nullptr, same_seeds);
+    }
+
+    if (!isFinite(first) || !isFinite(same_seeds)) {
+      std::cout << "instance-check: FAIL, " << file.getFileNameWithoutExtension() << ": non-finite samples\n";
+      failed = 1;
+    } else if (const float difference = largestDifference(first, same_seeds); difference > 0.0f) {
+      std::cout << "instance-check: FAIL, " << file.getFileNameWithoutExtension() << ": a second instance with the same random numbers differs by up to "
+                << toDb(difference) << " dB\n";
+      failed = 1;
+    }
+
+    // One preset that differs is enough.
+    if (!seeds_matter) {
+      juce::AudioBuffer<float> next_seeds;
+      const ScopedMemoryFill fill;
+      renderPreset(preset, nullptr, next_seeds);
+      seeds_matter = largestDifference(first, next_seeds) > 0.0f;
+    }
+  }
+  // Two instances that play the same notes would otherwise start every random phase together.
+  if (!seeds_matter) {
+    std::cout << "instance-check: FAIL, instances no longer get random numbers of their own\n";
+    failed = 1;
+  }
+  if (!failed) std::cout << "instance-check: ok\n";
   return failed;
 }
 
@@ -407,12 +464,13 @@ int main(int argc, char* argv[]) {
   if (args.size() == 2 && args[0] == "playhead-check")
     return playheadCheck(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]));
 
+  if (args.size() >= 2 && args[0] == "instance-check") {
+    args.remove(0);
+    return instanceCheck(args);
+  }
+
   if (args.size() == 2 && args[0] == "add-remove-check")
     return addRemoveCheck(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]));
-
-  if (args.size() == 4 && args[0] == "playhead-render")
-    return playheadRender(args[1].getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile(args[2]),
-                          juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
 
   if (args.size() == 1 && args[0] == "modulation-check")
     return modulationCheck();
@@ -448,7 +506,7 @@ int main(int argc, char* argv[]) {
     return modulationRender(args[1].getIntValue(), args[2], juce::File::getCurrentWorkingDirectory().getChildFile(args[3]));
 
   std::cerr << "usage: blocks_render render <preset.blocks> <out.flac>\n       blocks_render compare <a> <b> [max-difference-dB]\n       blocks_render reverb-check\n"
-               "       blocks_render playhead-check <preset.blocks>\n       blocks_render add-remove-check <preset.blocks>\n"
+               "       blocks_render playhead-check <preset.blocks>\n       blocks_render instance-check <preset.blocks>...\n       blocks_render add-remove-check <preset.blocks>\n"
                "       blocks_render modulation-check\n       blocks_render modulatable-check\n       blocks_render paste-check\n       blocks_render preset-file-check\n       blocks_render limit-check\n       blocks_render unknown-check\n       blocks_render reload-check\n       blocks_render defaults-check\n       blocks_render edit-check\n       blocks_render platform\n";
   return 2;
 }

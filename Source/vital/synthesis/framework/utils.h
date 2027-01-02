@@ -46,6 +46,8 @@ typedef union {
 
 class RandomGenerator {
 public:
+  // Shared by every instance of the plugin in a process, so each one gets random numbers of its own. Two that play the same
+  // notes then don't start their oscillators on the same random phases, so a preset doesn't play exactly the same in both.
   static int next_seed_;
 
   RandomGenerator(mono_float min, mono_float max): engine_(next_seed_++), distribution_(min, max) { }
