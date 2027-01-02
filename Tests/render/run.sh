@@ -53,6 +53,7 @@ if [ "$mode" != "--bless" ]; then
   "$renderer" reverb-check || failed=1
   # Its sequenced modulation follows the host's position, so a lost clock changes the audio.
   "$renderer" playhead-check "$root/Assets/emily SEQ silicon greeting.blocks" || failed=1
+  "$renderer" instance-check "$root"/Assets/*.blocks || failed=1
   "$renderer" add-remove-check "$root/Assets/phritz a kick.blocks" || failed=1
   "$renderer" modulation-check || failed=1
   "$renderer" modulatable-check || failed=1

@@ -342,7 +342,7 @@ int modulationCheck() {
       std::cout << "modulation-check: FAIL, " << caseName(i) << ": " << why << "\n";
       failed = 1;
     };
-    // Each in its own process, because a second processor in the same process doesn't render exactly like the first.
+    // Each in its own process, because a second processor in the same process gets other random numbers than the first.
     auto renderVariant = [&](const char* variant) {
       const auto out = dir.getChildFile(juce::String(i) + variant);
       juce::ChildProcess child;
