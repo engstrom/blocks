@@ -1,5 +1,7 @@
 #include "gui/slider_container.h"
 #include "vital/synth_strings.h"
+#include <algorithm>
+#include <cmath>
 
 using namespace gui;
 
@@ -56,7 +58,7 @@ void SliderContainer::setModule(std::shared_ptr<model::Module> module) {
 
 void SliderContainer::sliderAdjusted(BlocksSlider* slider, float value) {
   auto model_type = slider->module_id_.type;
-  if (model_type == "lfo") {
+  if (model_type == "lfo" || model_type == "random") {
     onLFOAdjusted(slider);
   } else if (model_type == "delay") {
     onDelayAdjusted(slider);
@@ -149,7 +151,9 @@ void SliderContainer::setSliderAsTempo(LabeledSlider* slider, std::string parame
   slider->label.setText("tempo", dontSendNotification);
   slider->box_slider_.juce_slider_.textFromValueFunction = [](double value) { return strings::kSyncedFrequencyNames[int(value)]; };
   slider->box_slider_.juce_slider_.setRange(0.0, 12.0, 1.0);
-  auto value = module_->parameter_map_[parameter_name]->value_processor->value();
+  // Presets can have values between the steps or below them. This picks the one that the engine plays, see TempoChooser.
+  const float saved = module_->parameter_map_[parameter_name]->value_processor->value();
+  const double value = std::lrint(std::clamp(saved, 0.0f, 12.0f) + 0.3f);
   slider->box_slider_.juce_slider_.setValue(value, dontSendNotification);
   slider->box_slider_.value_label_.setText(slider->box_slider_.juce_slider_.getTextFromValue(value), dontSendNotification);
   slider->box_slider_.parameter_name_ = parameter_name;
