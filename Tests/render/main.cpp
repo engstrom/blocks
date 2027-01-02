@@ -11,6 +11,7 @@
 //   blocks_render modulatable-check
 //   blocks_render paste-check
 //   blocks_render preset-file-check
+//   blocks_render lfo-check
 //   blocks_render limit-check
 //   blocks_render unknown-check
 //   blocks_render reload-check
