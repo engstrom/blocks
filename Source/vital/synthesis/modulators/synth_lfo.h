@@ -133,7 +133,8 @@ protected:
   poly_mask held_mask_;
   poly_int trigger_sample_;
   poly_float trigger_delay_;
-  int current_wave_index_;
+  // Matches no wave, so the first process() always draws the chosen one.
+  int current_wave_index_ = -1;
 
   std::shared_ptr<double> sync_seconds_;
 

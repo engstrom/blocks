@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -49,24 +50,33 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 namespace {
 
 constexpr unsigned char kJunk = 0xa5;
+constexpr std::uint32_t kJunkWord = 0xa5a5a5a5;
 std::atomic<bool> fill_new_memory { false };
+std::atomic<std::uint32_t> memory_fill { kJunkWord };
 
-struct ScopedJunkFill {
-  ScopedJunkFill() { fill_new_memory = true; }
-  ~ScopedJunkFill() { fill_new_memory = false; }
+struct ScopedMemoryFill {
+  explicit ScopedMemoryFill(std::uint32_t word = kJunkWord) {
+    memory_fill = word;
+    fill_new_memory = true;
+  }
+  ~ScopedMemoryFill() { fill_new_memory = false; }
 };
 
 void* allocate(std::size_t size) {
   void* memory = std::malloc(size > 0 ? size : 1);
   if (memory == nullptr) throw std::bad_alloc();
-  if (fill_new_memory) std::memset(memory, kJunk, size);
+  if (fill_new_memory) {
+    const std::uint32_t word = memory_fill;
+    for (std::size_t i = 0; i < size; i += sizeof(word))
+      std::memcpy(static_cast<char*>(memory) + i, &word, std::min(sizeof(word), size - i));
+  }
   return memory;
 }
 
 } // namespace
 
 // New memory often happens to be zeroed, which hides a buffer that nothing cleared. Replacing these for the whole
-// renderer lets reverbCheck() fill it with junk instead, the same way on every platform.
+// renderer lets reverbCheck() and instanceCheck() fill it themselves, the same way on every platform.
 void* operator new(std::size_t size) { return allocate(size); }
 void* operator new[](std::size_t size) { return allocate(size); }
 void operator delete(void* memory) noexcept { std::free(memory); }
@@ -256,7 +266,7 @@ bool allZero(const vital::mono_float* data, int count) {
   return std::all_of(data, data + count, [](vital::mono_float value) { return value == 0.0f; });
 }
 
-// If the operator new above weren't the one in use, reverbCheck() could pass without testing anything.
+// If the operator new above weren't the one in use, a check that fills memory could pass without testing anything.
 // Volatile, because the compiler may otherwise assume that new memory has no particular contents.
 bool newMemoryHoldsJunk() {
   constexpr size_t kSize = 1 << 20;
@@ -269,7 +279,7 @@ bool newMemoryHoldsJunk() {
 
 // A sample-rate change reallocates the reverb's buffers without a hardReset(), so they must come back zeroed.
 int reverbCheck() {
-  const ScopedJunkFill fill;
+  const ScopedMemoryFill fill;
   if (!newMemoryHoldsJunk()) {
     std::cout << "reverb-check: FAIL, new memory isn't filled with junk, so an uncleared buffer could go unnoticed\n";
     return 1;
@@ -367,7 +377,21 @@ int playheadCheck(const juce::File& preset_file) {
 }
 
 // Processors in one process may share nothing that changes the sound except the seeds of their random numbers.
+//
+// A later instance can also get memory that an earlier one freed, with its values still in it. Which memory it gets
+// depends on the platform, so each render gets filled memory instead: junk for the first, and for the second a small
+// number that a member nobody set could mistake for a real setting. Filling only the second could hide a fault,
+// because the first would then get whatever the preset before it left behind.
 int instanceCheck(const juce::StringArray& preset_paths) {
+  constexpr std::uint32_t kPlausibleSetting = 1;
+  {
+    const ScopedMemoryFill fill;
+    if (!newMemoryHoldsJunk()) {
+      std::cout << "instance-check: FAIL, new memory isn't filled, so this would test nothing\n";
+      return 1;
+    }
+  }
+
   int failed = 0;
   bool seeds_matter = false;
   for (const auto& path : preset_paths) {
@@ -380,9 +404,15 @@ int instanceCheck(const juce::StringArray& preset_paths) {
 
     juce::AudioBuffer<float> first, same_seeds;
     restartRandomNumbers();
-    renderPreset(preset, nullptr, first);
+    {
+      const ScopedMemoryFill fill;
+      renderPreset(preset, nullptr, first);
+    }
     restartRandomNumbers();
-    renderPreset(preset, nullptr, same_seeds);
+    {
+      const ScopedMemoryFill fill(kPlausibleSetting);
+      renderPreset(preset, nullptr, same_seeds);
+    }
 
     if (!isFinite(first) || !isFinite(same_seeds)) {
       std::cout << "instance-check: FAIL, " << file.getFileNameWithoutExtension() << ": non-finite samples\n";
@@ -396,6 +426,7 @@ int instanceCheck(const juce::StringArray& preset_paths) {
     // One preset that differs is enough.
     if (!seeds_matter) {
       juce::AudioBuffer<float> next_seeds;
+      const ScopedMemoryFill fill;
       renderPreset(preset, nullptr, next_seeds);
       seeds_matter = largestDifference(first, next_seeds) > 0.0f;
     }
