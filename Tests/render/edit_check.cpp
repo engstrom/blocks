@@ -19,8 +19,8 @@ std::string save(PluginProcessor& plugin) {
   return state.toString().toStdString();
 }
 
-// Turns a knob in each of the ways the editor can. Not every knob, because each turn waits for the audio thread, which only
-// lets go of its lock between blocks.
+// Turns a knob through each of the plugin's functions for it, though the editor doesn't use them all. Not every knob,
+// because each turn waits for the audio thread, which only lets go of its lock between blocks.
 void turnKnobs(PluginProcessor& plugin, bool up) {
   auto turn = [&](auto& module, std::string name) {
     const auto parameter = module->getParameter(name);
