@@ -343,7 +343,7 @@ void MainComponent::handlePastePopup(const juce::MouseEvent& event) {
     if (this->copied_blocks_.size() > 0) {
       auto grid_relative_position = event.getEventRelativeTo(&block_grid_);
       Index target = block_grid_.indexForPoint(grid_relative_position.getPosition());
-      const auto pasted = this->delegate->editorPastedIndices(this->copied_blocks_, target);
+      const auto pasted = this->delegate->editorPastedBlocks(this->copied_blocks_, target);
       for (auto block : pasted.blocks) {
         spawnBlockComponent(block);
       }
@@ -1141,14 +1141,10 @@ void MainComponent::columnControlEndedAdjusting(ColumnControlsContainer::Control
 
 void MainComponent::copy() {
   if (delegate->isEditorOutdated()) return;
-  copied_blocks_.clear();
-  auto items = block_grid_.getItems();
-  for (auto item : items) {
-    if (item->isSelected) {
-      auto block = delegate->getBlock2(item->index);
-      copied_blocks_.push_back(*block);
-    }
-  }
+  std::vector<Index> indices;
+  for (auto item : block_grid_.getItems())
+    if (item->isSelected) indices.push_back(item->index);
+  copied_blocks_ = delegate->editorCopiedBlocks(indices);
 }
 
 bool MainComponent::keyPressed(const KeyPress& key, Component* originatingComponent) {

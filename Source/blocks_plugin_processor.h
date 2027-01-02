@@ -86,7 +86,8 @@ public:
   void editorChangedTabLength(int column, int length) override;
   juce::Array<int> editorRequestsActiveColumns() override;
 
-  Pasted editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) override;
+  std::vector<model::CopiedBlock> editorCopiedBlocks(const std::vector<Index>& indices) override;
+  Pasted editorPastedBlocks(const std::vector<model::CopiedBlock>& copied_blocks, Index target) override;
   void editorRemovedTab(int column) override;
   void editorRemovedBlock(Index index) override;
   void editorRepositionedBlock(Index from, Index to) override;
@@ -167,9 +168,12 @@ private:
   std::string getPresetName();
   void setPresetName(const std::string& name);
 
-  // Copies the modulations of the first of each pair to the second, including the ones of their amounts, for as long as
-  // there's room. Returns false if there wasn't room for them all. The caller holds getCriticalSection().
-  bool copyModulations(std::vector<std::pair<std::shared_ptr<model::Module>, std::shared_ptr<model::Module>>> targets);
+  // Includes the modulations of their amounts. The caller holds getCriticalSection().
+  std::vector<model::CopiedModulation> copyModulations(std::shared_ptr<model::Module> target);
+  // Gives the second of each pair the modulations in the first, including the ones of their amounts, for as long as there's
+  // room. Returns false if it left any out, for lack of room or because the modulator was deleted after they were copied.
+  // The caller holds getCriticalSection().
+  bool pasteModulations(std::vector<std::pair<const std::vector<model::CopiedModulation>*, std::shared_ptr<model::Module>>> targets);
 
   juce::AudioPlayHead::CurrentPositionInfo position_info_;
 

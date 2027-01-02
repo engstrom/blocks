@@ -16,6 +16,7 @@
 #include "gui/Tab.h"
 #include "model/NoteLogger.h"
 #include "module_new.h"
+#include "model/copied_block.h"
 #include "connection.h"
 #include "vital/synthesis/framework/synth_module.h"
 #include "gui/column_controls_container.h"
@@ -71,7 +72,7 @@ private:
   ColumnControlsContainer column_controls_;
   SelectionRect selection_rect_;
   ModulationStateManager modulation_state_manager_;
-  std::vector<model::Block> copied_blocks_;
+  std::vector<model::CopiedBlock> copied_blocks_;
   std::vector<GridItemComponent*> currently_selected_items_;
   bool is_modulator_adjusting_ = false;
   bool is_parameter_adjusting = false;
@@ -228,7 +229,8 @@ struct MainComponent::Delegate {
   virtual void editorChangedBlockLength(Index index, int times) = 0;
   // Returns false if it couldn't be saved.
   virtual bool editorSavedPreset(std::string name) = 0;
-  virtual Pasted editorPastedIndices(const std::vector<model::Block> copied_blocks, Index target) = 0;
+  virtual std::vector<model::CopiedBlock> editorCopiedBlocks(const std::vector<Index>& indices) = 0;
+  virtual Pasted editorPastedBlocks(const std::vector<model::CopiedBlock>& copied_blocks, Index target) = 0;
   virtual std::optional<Preset> editorNavigatedPreset(bool next) = 0;
 
   virtual Array<MPENote> editorRequestsCurrentlyPlayingNotes() = 0;

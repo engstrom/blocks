@@ -43,7 +43,7 @@ std::string editEverything(Player& player, bool wait) {
   plugin.editorConnectedModulation(0, filter->name, "cutoff");
   if (plugin.getModulations().size() != 4) return "couldn't connect every modulation";
   next();
-  const auto pasted = plugin.editorPastedIndices({ *osc, *filter }, { 2, 0 });
+  const auto pasted = plugin.editorPastedBlocks(plugin.editorCopiedBlocks({ osc->index, filter->index }), { 2, 0 });
   if (pasted.blocks.size() != 2 || !pasted.is_complete) return "couldn't paste";
   if (plugin.getModulations().size() != 8) return "couldn't paste every modulation";
   next();

@@ -251,7 +251,7 @@ std::string checkSlots() {
   if (loaded.plugin.getModulations().size() != 2) return "the preset didn't load every modulation";
   if (auto error = loaded.findWrongSlot(); !error.empty()) return "after playing a loaded preset, " + error;
 
-  plugin.editorPastedIndices({ *osc }, { 0, 1 });
+  plugin.editorPastedBlocks(plugin.editorCopiedBlocks({ osc->index }), { 0, 1 });
   if (plugin.getModulations().size() != 4) return "pasting didn't copy every modulation";
   if (auto error = session.findWrongSlot(); !error.empty()) return "after pasting, " + error;
   session.play(kSettleBlocks);
