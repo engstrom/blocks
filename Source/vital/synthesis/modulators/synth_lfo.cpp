@@ -29,6 +29,7 @@ SynthLfo::SynthLfo(LineGenerator* source): Processor(kNumInputs, kNumOutputs), s
   was_control_rate_ = true;
   sync_seconds_ = std::make_shared<double>();
   *sync_seconds_ = 0;
+  drawn_wave_index_ = std::make_shared<int>(-1);
 
   trigger_sample_ = 0;
 }
@@ -427,7 +428,7 @@ void SynthLfo::process(int num_samples) {
   auto wave_index = input(kWaveIndex)->at(0)[0];
   auto int_wave_index = static_cast<int>(wave_index);
 
-  if (int_wave_index != current_wave_index_) {
+  if (int_wave_index != *drawn_wave_index_) {
     switch (static_cast<int>(wave_index)) {
     case 0: source_->initSin(); break;
     case 1: source_->initSawDown(); break;
@@ -435,7 +436,7 @@ void SynthLfo::process(int num_samples) {
     case 3: source_->initSquare(); break;
     case 4: source_->initTriangle(); break;
     }
-    current_wave_index_ = int_wave_index;
+    *drawn_wave_index_ = int_wave_index;
   }
 
   bool control_rate = isControlRate();
