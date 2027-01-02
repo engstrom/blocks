@@ -133,8 +133,9 @@ protected:
   poly_mask held_mask_;
   poly_int trigger_sample_;
   poly_float trigger_delay_;
-  // Matches no wave, so the first process() always draws the chosen one.
-  int current_wave_index_ = -1;
+  // The wave source_ was last drawn with. Every voice's copy shares it, as they do source_, so one voice knows what another
+  // drew. Starts out matching no wave, so the first process() always draws the chosen one.
+  std::shared_ptr<int> drawn_wave_index_;
 
   std::shared_ptr<double> sync_seconds_;
 
