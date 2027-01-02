@@ -23,7 +23,8 @@ private:
 };
 
 struct ModulationStateManager::Listener {
-  virtual void hovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) = 0;
+  // Returns false if the slider couldn't be modulated. Then unhovered isn't called for it.
+  virtual bool hovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) = 0;
   virtual void unhovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) = 0;
 };
 }

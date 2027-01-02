@@ -104,7 +104,7 @@ std::string paste(bool used_before) {
   if (plugin.getModulations().size() != kCount) return "couldn't set up the modulations to copy";
   settle();
 
-  const auto pasted = plugin.editorPastedIndices({ *osc }, { 1, 0 });
+  const auto pasted = plugin.editorPastedIndices({ *osc }, { 1, 0 }).blocks;
   if (pasted.size() != 1) return "couldn't paste";
   for (int i = 0; i < kCount; i++) {
     auto modulation = find(plugin, pasted[0], i);

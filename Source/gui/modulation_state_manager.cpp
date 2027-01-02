@@ -42,8 +42,7 @@ void ModulationStateManager::handleModulationHover(const ModulatorComponent* mod
     }
   }
   if (slider && slider->modulatable) {
-    is_currently_modulating_slider_ = true;
-    listener_->hovered(slider, modulator_component);
+    is_currently_modulating_slider_ = listener_->hovered(slider, modulator_component);
   }
 }
 

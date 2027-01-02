@@ -845,14 +845,15 @@ std::shared_ptr<model::Connection> SynthBase::createConnectionModel(int modulato
   return module_manager_.addConnection(source, target, parameter_name);
 }
 
-void SynthBase::connectModulation(int modulator_index, std::string target_name, std::string parameter_name) {
+bool SynthBase::connectModulation(int modulator_index, std::string target_name, std::string parameter_name) {
   // The audio thread reads the same lists when it rebuilds every modulation after a block changes.
   const ScopedLock lock(getCriticalSection());
 
   auto connection_model = createConnectionModel(modulator_index, target_name, parameter_name);
-  if (!connection_model) return;
+  if (!connection_model) return false;
 
   connectModulationFromModel(connection_model);
+  return true;
 }
 
 vital::ModulationConnection* SynthBase::createConnection(int number, std::string modulator_name, std::string target_name, std::string parameter_name, float destination_scale) {

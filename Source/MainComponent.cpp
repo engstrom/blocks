@@ -5,6 +5,18 @@
 #include "vital/common/synth_constants.h"
 
 using namespace gui;
+
+namespace {
+String getPluralName(const std::string& type) {
+  static const std::map<std::string, String> names {
+    { "lfo", "LFOs" }, { "envelope", "envelopes" }, { "random", "random modulators" }, { "osc", "oscillators" },
+    { "noise", "noise blocks" }, { "filter", "filters" }, { "drive", "drives" }, { "flanger", "flangers" },
+    { "reverb", "reverbs" }, { "delay", "delays" }, { "chorus", "choruses" }, { "phaser", "phasers" }
+  };
+  return names.at(type);
+}
+}
+
 MainComponent::MainComponent(juce::MidiKeyboardState& keyboard_state, Delegate* delegate):
   delegate(delegate),
   ui_layer_(keyboard_state, this),
@@ -33,6 +45,7 @@ MainComponent::MainComponent(juce::MidiKeyboardState& keyboard_state, Delegate* 
   setupDarkBackground(&dark_background_, -1);
   setupColumnControls();
   addAndMakeVisible(selection_rect_);
+  addChildComponent(limit_message_);
   note_logger_.listener = this;
   ThemeManager::shared()->set(UserSettings::shared()->getInt("theme", 0));
 }
@@ -211,8 +224,15 @@ void MainComponent::setupListeners() {
 void MainComponent::addModulator(std::string code) {
   if (delegate->isEditorOutdated()) return;
   auto module = delegate->editorAddedModulator2(code);
-  if (module == nullptr) return;
+  if (module == nullptr) {
+    showLimit(model::MAX_MODULES_PER_TYPE, getPluralName(code));
+    return;
+  }
   ui_layer_.setModulators(delegate->getModulators2());
+}
+
+void MainComponent::showLimit(int limit, const String& what) {
+  limit_message_.show("All " + String(limit) + " " + what + " are in use");
 }
 
 void MainComponent::resized() {
@@ -221,6 +241,7 @@ void MainComponent::resized() {
   resizeColumnControls();
   resizeInspector();
   resizeTabContainer();
+  limit_message_.setBounds(0, ui_layer_.preset_button_.getBottom() + 4, getWidth(), 20);
   dark_background_.path.addRectangle(getLocalBounds());
   dark_background_.setBounds(getLocalBounds());
   grid_dark_background_.path.addRectangle(getLocalBounds());
@@ -322,10 +343,11 @@ void MainComponent::handlePastePopup(const juce::MouseEvent& event) {
     if (this->copied_blocks_.size() > 0) {
       auto grid_relative_position = event.getEventRelativeTo(&block_grid_);
       Index target = block_grid_.indexForPoint(grid_relative_position.getPosition());
-      auto new_blocks = this->delegate->editorPastedIndices(this->copied_blocks_, target);
-      for (auto block : new_blocks) {
+      const auto pasted = this->delegate->editorPastedIndices(this->copied_blocks_, target);
+      for (auto block : pasted.blocks) {
         spawnBlockComponent(block);
       }
+      if (!pasted.is_complete) limit_message_.show("Not everything could be pasted");
       ui_layer_.setConnections(delegate->getModulations());
     }
   });
@@ -403,7 +425,12 @@ std::shared_ptr<model::Block> MainComponent::addBlock(int code, Index index) {
 
   // all.pu(model::block_popup_column_one);
   // all.addArray(model::block_popup_column_two);
-  return delegate->editorAddedBlock2(all[code].toStdString(), index);
+  const auto type = all[code].toStdString();
+  block = delegate->editorAddedBlock2(type, index);
+  const auto blocks_in_use = delegate->getBlocks();
+  const auto same_type = std::count_if(blocks_in_use.begin(), blocks_in_use.end(), [&](auto& other) { return other->id.type == type; });
+  if (!block && same_type >= model::MAX_MODULES_PER_TYPE) showLimit(model::MAX_MODULES_PER_TYPE, getPluralName(type));
+  return block;
 }
 
 void MainComponent::setupInspector() {
@@ -673,6 +700,7 @@ void MainComponent::clear() {
   if (modulator_drag_mode_) exitModulatorDragMode();
   // What a popup is about is gone too, and new blocks would appear in front of it.
   closePopups();
+  limit_message_.hide();
 
   copied_blocks_ = {};
   currently_selected_items_ = {};
@@ -1149,10 +1177,14 @@ void MainComponent::sliderGestureChanged(BlocksSlider* slider, bool started) {
   is_parameter_adjusting = started;
 }
 
-void MainComponent::hovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) {
-  delegate->editorConnectedModulation(modulator_component->row, blocks_slider->module_id_.getName(), blocks_slider->parameter_name_);
+bool MainComponent::hovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) {
+  if (!delegate->editorConnectedModulation(modulator_component->row, blocks_slider->module_id_.getName(), blocks_slider->parameter_name_)) {
+    if (delegate->getModulations().size() >= model::MAX_MODULATIONS) showLimit(model::MAX_MODULATIONS, "modulations");
+    return false;
+  }
   blocks_slider->startModulationSelectionAnimation();
   cursor.setSelectionMode(true);
+  return true;
 }
 
 void MainComponent::unhovered(BlocksSlider* blocks_slider, const ModulatorComponent* modulator_component) {
