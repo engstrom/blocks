@@ -157,7 +157,6 @@ private:
   std::mutex editor_preset_lock_;
   std::optional<Preset> editor_preset_;
   std::atomic<bool> is_editor_outdated_ = false;
-  void setValue(std::string module_id, std::string parameter, float value);
   std::string getStateString();
   Preset createPreset();
   // The caller holds edit_lock_, or is prepareToPlay().
